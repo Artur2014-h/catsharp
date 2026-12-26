@@ -1,0 +1,63 @@
+# cat# — Руководство разработчика
+
+Документ для этапа Build; исходного кода пока нет. Архитектурные границы обязательны, пока пользователь явно не изменил Q-01—Q-43.
+
+## 1. Предварительные условия
+
+Windows 10/11 x64, Rust stable (зафиксировать в `rust-toolchain.toml`), Node.js LTS + npm, MSVC build tools, WebView2 Runtime, Tauri CLI 2, для MSI — WiX через Tauri CLI. Git, PowerShell/CMD, formatters — внешние необязательные инструменты.
+
+## 2. Первый этап
+
+1. Создать workspace из двух crate'ов (`crates/cat-core`, `src-tauri`) и Vite/React/TS frontend по PROJECT_STRUCTURE.md.
+2. Провести compatibility spike: Tauri 2 ↔ specta/tauri-specta (включая `Channel<InvokeResponseBody>` и raw bytes), CodeMirror-пакеты для всех 19 ID (C#, Go, TOML, YAML), `portable-pty` на Windows 11/10, `rusqlite` bundled, HTTPS-клиент. Зафиксировать версии в lock-файлах.
+3. Настроить `build.rs` с `AppManifest::commands` и capability `main.json`; проверить, что без разрешения команда недоступна, а с ним — доступна.
+4. Проверить release CSP: `style-src 'self' 'unsafe-inline'` + `dangerousDisableAssetCspModification: ["style-src"]`; CodeMirror/xterm стили работают, inline/remote script блокируется.
+5. Только после этого наращивать подсистемы по ROADMAP.md.
+
+## 3. Правила кода
+
+- **Границы:** системные операции — только `cat-core`/`src-tauri`; React не импортирует `@tauri-apps/api` напрямую (только `src/services/`); компоненты не вызывают `invoke`. В `cat-core` нет типов Tauri.
+- **Пути:** в командах нет абсолютных путей от renderer (кроме валидируемых полей настроек). Не использовать `std::fs` с путями, полученными из пользовательского ввода/relPath; только `WinFs`/handle-relative операции. Не добавлять canonicalize+starts_with как проверку безопасности. Новые файловые операции обязаны иметь тест на traversal/reparse/TOCTOU-модель.
+- **Ошибки:** новые коды добавляются в `ErrorCode` + `errors.ru.ts`/`errors.en.ts`; тест полноты обязателен. Никаких `map_err(|e| e.to_string())` в командах; технические детали — в `tracing`, не в `AppError`.
+- **Контракты:** DTO в `cat-core`/`src-tauri` с `specta::Type`/`Serialize`/`Deserialize`; после изменения — `npm run bindings` и `check:bindings`. Не редактировать `src/bindings.ts` вручную.
+- **Процессы:** только через `ProcessRunner`; без `Command::new("cmd").arg("/c")`, без shell-строк; фиксированные подкоманды/флаги; новые флаги formatters проверяются на реальных версиях и документируются в SECURITY.md.
+- **Потоки:** для высокой пропускной способности — `Channel`, не Tauri events. Новые events допустимы только для редких уведомлений и должны быть в capability/контракте.
+- **CSP/capabilities:** не расширять без необходимости; не включать `core:default`, `fs`, `shell`, `http`, `assetProtocol`; не добавлять remote-источники.
+- **Документы/данные:** не помещать контент документов в SQLite/логи/бэкапы. Любая новая таблица — миграция + тест; любое новое поле settings — валидация/дефолт/миграция/документация.
+- **Q-ограничения:** не добавлять LSP, плагины, Tree-sitter, индексатор, auto-update, auto-retry/rollback, панели с resize/move, multi-root, кастомные темы и т.п. без отдельного согласования.
+
+## 4. Как добавить язык
+
+1. Добавить запись в языковой реестр (MODULES.md): ID, расширения, label-ключ RU/EN, lazy loader, completion provider (если есть).
+2. Убедиться, что группа Q-07 не размывается; обновить таблицу в MODULES.md/Q_COMPLIANCE.md при изменении состава.
+3. Для отсутствующего официального пакета — StreamLanguage; не тянуть Tree-sitter/LSP.
+4. Тесты: определение по расширению, ручной override, загрузка, подсветка (smoke), отсутствие падения для пустого/большого файла.
+
+## 5. Как добавить команду
+
+1. DTO + сервис в `cat-core` (без Tauri) + unit/integration тест.
+2. Тонкая `#[tauri::command] async fn` в `src-tauri/commands`, возврат `Result<_, AppError>`; валидация ID/входа.
+3. Добавить в `AppManifest::commands`, capability `allow-<command>`, `bindings` регистрацию.
+4. `npm run bindings`, обёртка в `src/services`, тест IPC (разрешена/запрещена), запись в IPC_CONTRACTS.md.
+
+## 6. Как добавить/изменить formatter
+
+1. Только по решению пользователя (Q-23); проверить реальный `--help` установленной версии.
+2. Отдельный профиль аргументов, без общих «универсальных» флагов; изоляция проектного конфига; stdin→stdout; лимиты/таймаут/отмена.
+3. Тест аргументов на fake executable, тест ошибок/лимитов; обновить SECURITY.md и CONFIGURATION.md (если меняются настройки).
+
+## 7. Работа с документацией
+
+- Документы в `docs/` — единый согласованный комплект. Изменение контракта/схемы/команды требует синхронного обновления IPC_CONTRACTS, DATABASE/CONFIGURATION, MODULES, SECURITY, TESTING, ROADMAP/RISK_REGISTER и Q_COMPLIANCE (если затрагиваются Q).
+- Открытые вопросы из AUDIT_REPORT.md не «решать молча»: временное поведение явно помечается в CONFIGURATION/ARCHITECTURE.
+- Не заявлять, что документ/функция реализованы, пока кода нет.
+
+## 8. Локальные команды (после появления каркаса)
+
+`npm run tauri dev` · `npm run build` · `npm run bindings` · `npm run check:bindings` · `npm run check:versions` · `npm run test` (Vitest) · `cargo test` · `npm run tauri build` · `npm run verify` · `npm run verify-build` · `--self-test --report <path>`.
+
+## 9. Безопасность при разработке
+
+- Не запускать неизвестные проектные Git hooks/formatters/скрипты при тестировании на реальных репозиториях; тестовые репозитории — только временные.
+- Не добавлять сбор credentials, сетевые запросы кроме update check, телеметрию.
+- Не коммитить `drafts/`, `app.db`, `logs/`, `dist/`; проверить `.gitignore` на этапе 1.

@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-capability",
+  "description": "Stage 1 capability for the main window: explicit app commands and event listening only.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-app-info",
+    "allow-stage1-channel-spike",
+    "allow-stage1-raw-channel",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

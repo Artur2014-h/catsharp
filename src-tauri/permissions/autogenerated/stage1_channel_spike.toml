@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-stage1-channel-spike"
+description = "Enables the stage1_channel_spike command without any pre-configured scope."
+commands.allow = ["stage1_channel_spike"]
+
+[[permission]]
+identifier = "deny-stage1-channel-spike"
+description = "Denies the stage1_channel_spike command without any pre-configured scope."
+commands.deny = ["stage1_channel_spike"]

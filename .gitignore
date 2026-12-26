@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+target/
+
+# Build output
+dist/
+src-tauri/gen/schemas/
+
+# Tauri
+src-tauri/target/
+
+# Local runtime data / backups / drafts
+*.db
+*.db-wal
+*.db-shm
+drafts/
+logs/
+dist/release/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log

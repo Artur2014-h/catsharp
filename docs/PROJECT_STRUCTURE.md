@@ -1,0 +1,86 @@
+# cat# — Структура проекта (плановая)
+
+Исходный код ещё не создан; ниже зафиксирована структура, которой должен следовать этап Build. Документация — единственное фактическое содержимое репозитория.
+
+```text
+cat#/
+├─ Cargo.toml                         # workspace: crates/cat-core, src-tauri; release-профиль
+├─ rust-toolchain.toml                # фиксация stable-канала (после spike)
+├─ package.json / package-lock.json
+├─ index.html / vite.config.ts / tsconfig.json
+├─ crates/
+│  └─ cat-core/
+│     ├─ Cargo.toml
+│     └─ src/
+│        ├─ lib.rs
+│        ├─ error.rs                  # AppError, ErrorCode, ErrorKind
+│        ├─ limits.rs                 # 4/32 МиБ, лимиты поиска/diff/вывода/журнала
+│        ├─ path.rs                   # RelPath, LeafName, PathPolicy (лексическая валидация)
+│        ├─ platform/windows_fs.rs    # WinFs: корневые/родительские handles, identity, open relative, rename, delete
+│        ├─ process.rs                # ProcessRunner: args, Job Object, timeout/cancel, bounded capture
+│        ├─ documents/                # реестр документов, grants, чтение/декодирование, stamp, save
+│        ├─ files/                    # дерево, create/rename/copy/move/delete (recycle bin), stat
+│        ├─ search.rs                 # параллельный обход, regex, батчи, отмена
+│        ├─ git/                      # locate repo, porcelain-парсинг, ops, branches, history, blob diff sources
+│        ├─ terminal/                 # PTY-сессия, shell-профили, batcher
+│        ├─ formatters/               # discovery и адаптеры rustfmt/black/prettier
+│        ├─ settings/                 # schema, defaults, migrations, store, import/export
+│        ├─ session/                  # session store, drafts (snapshot+journal), window restore
+│        ├─ sqlite/                   # Db wrapper, PRAGMA user_version migrations, online backup
+│        ├─ backup.rs                 # .catbackup zip, staging, restore marker
+│        ├─ diagnostics.rs
+│        └─ updates.rs
+├─ src-tauri/
+│  ├─ Cargo.toml / build.rs / tauri.conf.json
+│  ├─ capabilities/main.json
+│  ├─ icons/
+│  └─ src/
+│     ├─ main.rs / lib.rs
+│     ├─ app_state.rs                 # Db, Settings, PathPolicy, DocumentRegistry, PTY, SearchRegistry
+│     ├─ commands/                    # app, files, documents, session, search, git, terminal, settings
+│     ├─ dialogs.rs                   # native picker'ы только из Rust
+│     ├─ protocol.rs                  # cat-asset handler (http://cat-asset.localhost)
+│     ├─ events.rs                    # app:close-requested, close_ready, window lifecycle
+│     ├─ logging.rs
+│     └─ bindings.rs                  # specta/tauri-specta экспорт в src/bindings.ts
+├─ src/
+│  ├─ main.tsx / App.tsx
+│  ├─ bindings.ts                     # генерируется; не редактируется вручную
+│  ├─ services/                       # типизированные обёртки команд/каналов/событий
+│  ├─ stores/                         # UI/session/editor metadata; без текстов документов
+│  ├─ features/
+│  │  ├─ editor/                      # EditorController(pane), extensions, languages, completions, keymaps
+│  │  ├─ tabs/                        # панели вкладок, перенос вкладок между pane
+│  │  ├─ files/                       # FileTree, операции
+│  │  ├─ search/                      # поиск по проекту и по документу
+│  │  ├─ git/                         # Git panel
+│  │  ├─ terminal/                    # xterm, каналы
+│  │  ├─ diff/                        # MergeView, scroll sync
+│  │  ├─ markdown/                    # preview/sanitize/assets
+│  │  ├─ settings/                    # редактор настроек
+│  │  ├─ themes/                      # tokens.css, theme controller
+│  │  ├─ session/                     # SessionCoordinator, DraftWriter
+│  │  ├─ diagnostics/ / updates/
+│  ├─ components/                     # MenuBar, Toast, Modal, TreeRow, Icon
+│  ├─ i18n/                           # ru.ts, en.ts, errors.ts, format.ts
+│  ├─ hooks/
+│  └─ styles/                         # tokens.css, base.css, layout.css + CSS Modules
+├─ tests/                             # frontend unit/component тесты
+├─ scripts/                           # check-versions, build-msi, build-portable, verify-build
+└─ docs/
+```
+
+## Границы
+
+- `cat-core` не использует типы Tauri. Потоковые сервисы предоставляют каналы (std/tokio mpsc или callback), `src-tauri` пересылает их в Tauri `Channel`.
+- Документы/гранты/БД принадлежат backend. Frontend хранит только ID, метаданные, CM `EditorState` и UI-состояние.
+- Все UI-фичи изолированы в `features/`; общие элементы — в `components/` и `hooks/`; сервисы — единственная точка IPC.
+- Зависимости frontend: React, TypeScript, Vite, Zustand (или эквивалентный минимальный store), CodeMirror packages, `@codemirror/merge`, `@xterm/xterm`, `@xterm/addon-fit`, `react-markdown`, `remark-gfm`, `rehype-sanitize`, `@tauri-apps/api`. Без UI-фреймворка и без JS-плагинов Tauri.
+- Зависимости Rust: `tauri` 2, `tauri-plugin-dialog` (только Rust API), `tauri-plugin-single-instance`, `serde`, `serde_json`, `thiserror`, `tracing`, `tracing-subscriber`, `rusqlite` (bundled), `regex`, `walkdir`, `portable-pty`, `trash`, `zip`, `sha2`, `semver`, HTTPS-клиент с rustls (`ureq`/`reqwest` — выбрать в spike), `uuid`, `windows`, `specta`/`tauri-specta`. Точные версии фиксируются в lock-файлах.
+- Без собственных credentials-хранилищ, без плагинов `fs`/`shell`/`http`/`opener` на frontend, без `assetProtocol`.
+- `src-tauri/build.rs` регистрирует `AppManifest::commands([...])`, чтобы app-команды не были доступны «по умолчанию все», а входили в capability явным allowlist.
+
+## Формируемые артефакты
+
+- `src/bindings.ts` — генерируется командой `npm run bindings` (экспорт specta) и проверяется `npm run check:bindings`.
+- `drafts/`, `logs/`, `app.db`, `settings.json` создаются в `%LOCALAPPDATA%\<app identifier>` (см. DATABASE.md/CONFIGURATION.md), не в репозитории.

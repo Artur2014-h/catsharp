@@ -1,0 +1,42 @@
+{
+  "name": "cat-sharp",
+  "private": true,
+  "version": "0.1.0",
+  "description": "cat# — lightweight universal editor with minimalist IDE capabilities",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b --pretty false",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "bindings": "cargo run -q -p cat-desktop --bin export-bindings -- src/bindings.ts",
+    "check:bindings": "node scripts/check-bindings.mjs",
+    "check:versions": "node scripts/check-versions.mjs",
+    "test": "vitest run",
+    "test:rust": "cargo test --workspace",
+    "check:rust": "cargo check --workspace --all-targets",
+    "fmt:rust": "cargo fmt --all -- --check",
+    "fmt:rust:write": "cargo fmt --all",
+    "clippy:rust": "cargo clippy --workspace --all-targets -- -D warnings",
+    "verify:stage1": "npm run typecheck && npm run test && npm run build && npm run check:bindings && npm run check:versions && npm run check:rust && npm run test:rust && npm run fmt:rust"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.5",
+    "codemirror": "6.0.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "cat-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Platform-independent core services and shared contracts for cat#"
+
+[dependencies]
+serde.workspace = true
+tracing.workspace = true
+specta.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

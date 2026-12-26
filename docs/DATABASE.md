@@ -1,0 +1,163 @@
+# cat# — Данные: SQLite, JSON, черновики, backup/restore
+
+## 1. Разделение ответственности
+
+| Хранилище | Что хранит | Что не хранит |
+|---|---|---|
+| SQLite `app.db` | UI-состояние окна/панелей, дерево panes/вкладки, workspace, реестр открытых документов (пути — только как доверенные метаданные backend), base-штампы, индекс черновиков | Содержимое документов, тексты черновиков, настройки, секреты |
+| JSON `settings.json` | Пользовательские настройки (CONFIGURATION.md) | Документы, сессии |
+| Файлы `drafts/<id>/` | Snapshot + журнал патчей (несохранённые изменения), meta | Сохранённые документы |
+| Пользовательские файлы | Сами документы | — |
+| `.catbackup` (zip) | Манифест + `settings.json` + согласованный снимок `app.db` | Документы, черновики, логи |
+| `logs/cat.log` | Локальный журнал | Тексты документов/черновиков, ввод терминала |
+
+Расположение (через Tauri `app_local_data_dir()`): `%LOCALAPPDATA%\com.catsharp.desktop\` (identifier `com.catsharp.desktop`). Подкаталоги/файлы: `app.db`, `settings.json`, `drafts/`, `logs/cat.log`, `restore/` (staging), `restore-previous/`. Portable-сборка использует то же расположение (не пишет рядом с exe).
+
+## 2. SQLite
+
+Параметры соединения: `PRAGMA foreign_keys=ON`, `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`. Одно соединение за `Db` (async-обёртка через `spawn_blocking`), поэтому конкурентные записи внутри процесса сериализованы.
+
+### 2.1 Схема (schema v1, `PRAGMA user_version = 1`)
+
+```sql
+CREATE TABLE app_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE ui_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  window_x INTEGER, window_y INTEGER,
+  window_width INTEGER NOT NULL, window_height INTEGER NOT NULL,
+  window_maximized INTEGER NOT NULL DEFAULT 0,
+  sidebar_visible INTEGER NOT NULL DEFAULT 1,
+  terminal_visible INTEGER NOT NULL DEFAULT 0,
+  editor_layout_json TEXT NOT NULL DEFAULT '{"type":"pane","paneId":"pane-1"}'
+  -- LayoutNode: {"type":"pane","paneId":"..."} | {"type":"split","dir":"row"|"column","a":...,"b":...}
+);
+
+CREATE TABLE workspace_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  root_path TEXT,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE documents (
+  doc_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('workspace','external','untitled')),
+  workspace_rel_path TEXT,          -- только для kind='workspace'
+  file_path TEXT,                   -- доверенный путь, только backend; NULL для untitled
+  title TEXT NOT NULL,
+  encoding TEXT NOT NULL DEFAULT 'utf8',
+  eol TEXT NOT NULL DEFAULT 'crlf',
+  base_file_id TEXT,                -- volume serial + file index (hex), NULL для нового/untitled
+  base_size INTEGER, base_mtime_ms INTEGER, base_sha256 TEXT,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE recovery_drafts (
+  draft_id TEXT PRIMARY KEY,
+  doc_id TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE session_tabs (
+  tab_id TEXT PRIMARY KEY,
+  doc_id TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
+  pane_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  active INTEGER NOT NULL DEFAULT 0,
+  language_override TEXT,
+  draft_id TEXT REFERENCES recovery_drafts(draft_id) ON DELETE SET NULL,
+  UNIQUE (pane_id, position)
+);
+
+CREATE INDEX idx_session_tabs_doc ON session_tabs(doc_id);
+CREATE INDEX idx_recovery_drafts_doc ON recovery_drafts(doc_id);
+```
+
+- Пути в `documents` записывает только backend при открытии/сохранении; renderer присылает лишь `docId`/`tabId`/`paneId`/layout. Startup валидирует `user_version`; более новая версия → `DB_SCHEMA_UNSUPPORTED` без записи.
+- `recovery_drafts` — индекс для обнаружения и привязки; источник истины по содержимому — каталог `drafts/<draftId>/`. При расхождении каталог не удаляется автоматически (см. 3.6).
+- Удаление `documents` допустимо только когда на него нет ссылок в `session_tabs`; закрытие вкладки удаляет строку `session_tabs`, затем при отсутствии ссылок — `documents` и его черновик после явного решения пользователя.
+
+### 2.2 Миграции и целостность
+
+- Миграции — встроенные шаги `vN → vN+1`, каждый в отдельной транзакции с обновлением `PRAGMA user_version`. Ошибка → откат транзакции SQLite, приложение не открывает UI с частично мигрированной схемой; показывает локализованное сообщение + путь к логу.
+- `PRAGMA integrity_check` при старте не выполняется каждый раз (дорого); выполняется в диагностике и на снимке при backup/restore.
+- WAL/SHM: штатные sidecar-файлы; прямое копирование `app.db` без SQLite Backup API запрещено.
+
+### 2.3 Backup (`create_backup`, `.catbackup`)
+
+1. SQLite **Online Backup API** (`rusqlite::backup`) создаёт согласованную копию во временный файл вне `app.db` (WAL учитывается API; итог — один самодостаточный файл, `journal_mode=DELETE`, без `-wal`/`-shm`).
+2. К снимку: `PRAGMA integrity_check` = `ok` и `user_version` поддерживается.
+3. `settings.json` читается как согласованный файл (текущая валидная модель) и сериализуется в архив.
+4. Zip пишется во временный файл: `manifest.json` (`format:"cat-backup"`, `formatVersion:1`, `appVersion`, `createdAt`, `includes:["settings","database"]`, `sha256` каждого вложения), `settings.json`, `app.db`. Затем временный файл атомарно переименовывается в выбранный путь.
+5. UI и манифест явно сообщают: **«Резервная копия настроек и служебных данных cat#. Документы пользователя, несохранённые черновики и логи не включаются.»** Резервирование пользовательских файлов — только вручную средствами ОС; приложение не создаёт ложного впечатления, что документы сохранены в архив.
+
+### 2.4 Restore: двухфазный, только при закрытой БД
+
+Во время работы приложения `app.db`, `-wal`, `-shm` не заменяются.
+
+1. `select_backup()`: Rust-диалог; архив читается в память/потоково с ограничениями (размер, число файлов); проверяются только ожидаемые имена (zip-slip невозможен), размеры, checksums, манифест, версия формата; `app.db` извлекается в `restore/staging/app.db`, проверяются `integrity_check` и `user_version`. Возвращается `BackupPreview` и одноразовый `token` (живёт в памяти).
+2. `apply_backup(token)`: staged-файл и `settings.json` остаются в `restore/staging/`; атомарно (temp+rename) создаётся `restore/pending.json` (`{formatVersion, stagedAt, backupCreatedAt, appVersion, filesChecksums}`), fsync. Ничего в рабочем `app.db`/настройках ещё не заменено. Frontend после подтверждения вызывает `restart_app()`. Если приложение продолжает работать, working data не изменяются.
+3. При следующем старте **до открытия SQLite** backend видит `restore/pending.json`:
+   - повторно проверяет checksums и integrity staged-файлов; при ошибке — удаляет/переименовывает маркер в `restore/failed-<ts>/`, работает с текущими данными, показывает ошибку (без автоматических повторов);
+   - переносит текущие `app.db`, `app.db-wal`, `app.db-shm` (если есть) и `settings.json` в `restore-previous/`; текущие `drafts/` — в `restore-previous/drafts/` (не удаляются: черновики не входят в backup);
+   - удаляет sidecar-файлы у восстанавливаемого `app.db` (их нет), атомарно перемещает staged `app.db` → `app.db`, staged `settings.json` → `settings.json`;
+   - открывает БД, проверяет `user_version`, применяет миграции; при успехе удаляет `pending.json`; при ошибке открытия маркер переводится в `failed`, предыдущие файлы остаются в `restore-previous/`, приложение показывает сообщение с путём; автоматического отката нет.
+4. После восстановления сессия/документы прежнего состояния в БД отсутствуют (они были заменены снимком); черновики текущего состояния сохранены в `restore-previous/drafts` и не подключаются к восстановленной сессии.
+
+`restore/` и `restore-previous/` не входят в backup и чистятся только вручную/по явному действию; диагностика показывает их наличие.
+
+## 3. Черновики: snapshot + журнал патчей
+
+### 3.1 Каталог
+
+`drafts/<draftId>/` (`draftId` — UUID, выданный backend):
+
+- `meta.json` — `{ formatVersion: 1, draftId, docId, generation, base: {fileId,size,mtimeMs,sha256} | null, createdAt, updatedAt }` (атомарная запись temp+rename+fsync).
+- `snapshot.<generation>` — полный текст документа на UTF-8 (внутренние `\n`).
+- `journal.<generation>` — append-only кадры: `[magic u32][version u16][seq u64][payloadLen u32][crc32c u32][payload JSON]`; payload — массив `{from,to,insert}` (UTF-16 offsets CodeMirror, как их присылает frontend).
+- `saved` — маркер успешного сохранения в пользовательский файл (см. 3.4).
+
+### 3.2 Создание (`draft_begin`)
+
+1. Frontend при первом изменении dirty-документа вызывает `draft_begin(docId, currentText)`.
+2. Backend создаёт каталог, пишет `snapshot.0`, пустой `journal.0`, fsync, затем атомарно `meta.json` (generation=0), затем вставляет строку в `recovery_drafts` (SQLite).
+3. Возвращает `DraftInfo { draftId, generation:0, nextSeq:1 }`. Только после этого commit черновика считается подтверждённым. До получения ответа frontend держит изменения в очереди и не удаляет их; при ошибке показывает предупреждение. Окно между первым нажатием и подтверждением `draft_begin` не защищено журналом — это явная граница гарантии (авария в этот момент может потерять первые правки).
+
+### 3.3 Обновление (`draft_append`, `draft_checkpoint`)
+
+- Frontend после каждого CodeMirror-транзакции (в пределах animation frame) отправляет `draft_append(draftId, generation, seq, patches)`; запросы идут строго последовательно (очередь). Backend проверяет generation, `seq = lastSeq+1`, размеры, дописывает кадр в `journal.<generation>` и выполняет `write` (без `fsync` на каждый патч — иначе ввод бы тормозил). После `write` данные находятся в кэше ОС и переживают сбой процесса, но не гарантированно отключение питания.
+- **Checkpoint** вызывается frontend при: размере журнала > 1 МиБ, > 500 патчей, простое > 2 с, закрытии вкладки/приложения и перед сохранением. Frontend приостанавливает отправку патчей, отправляет `draft_checkpoint(draftId, generation, currentText)`. Backend пишет `snapshot.<g+1>`, fsync, пустой `journal.<g+1>`, fsync, атомарно заменяет `meta.json` (generation+1), обновляет `recovery_drafts.generation`, затем удаляет старые файлы поколения `g`. Возвращает новый `generation`; очередь продолжается с `seq=1`.
+- Патчи с устаревшей generation → `DRAFT_GENERATION_STALE` (frontend обязан выполнить checkpoint заново); нарушение seq → `DRAFT_SEQUENCE_GAP`. Автоматических повторов нет.
+
+### 3.4 Сохранение и удаление
+
+- `document_save` / `document_save_as` при наличии `draftId`: после успешной атомарной замены пользовательского файла backend перечитывает/проверяет его штамп, пишет в каталог черновика `saved` (`{ sha256, fileId, size, mtimeMs }`, fsync), затем удаляет каталог (сначала meta/индекс, затем файлы; при ошибке удаления каталог остаётся с маркером).
+- При старте/восстановлении: если `saved` существует и текущий файл на диске имеет указанный sha256/fileId — черновик считается устаревшим и удаляется без пометки dirty. Если файл изменён/отсутствует — черновик показывается как восстановимый (возможен лишний запрос сохранить, но не потеря данных).
+- «Не сохранять» при закрытии вкладки/приложения → `draft_delete(draftId)`: удаление `recovery_drafts` и каталога. Это единственный путь удаления по инициативе frontend.
+
+### 3.5 Чтение и восстановление (`draft_read`)
+
+Backend читает `meta.json` (при повреждении — ищет наибольшее поколение с валидным snapshot), загружает `snapshot.<g>`, затем последовательно читает кадры `journal.<g>`: проверяет длину, magic/version, CRC32C и непрерывность seq; на первом неполном/повреждённом кадре останавливается. Возвращает `DraftRecovery { generation, snapshot, patches, validThroughSeq, truncated }`. Frontend создаёт `EditorState` из snapshot и применяет патчи по порядку; если патч не применяется (повреждение/рассинхрон) — останавливается и показывает предупреждение о восстановлении до последнего корректного места. После восстановления документ помечается dirty, история undo пуста. Если исходный файл имеет другой stamp, чем `base`, конфликт обнаруживается при сохранении/фоновой проверке.
+
+### 3.6 Согласование при старте и крайние случаи
+
+- Авария после `draft_begin` диска, но до вставки в `recovery_drafts`: каталог без строки индекса. Backend **не удаляет** неопознанные каталоги; они остаются в `drafts/`, диагностика выводит их список; автоматическое подключение к вкладкам невозможно (нет связи с документом), но данные не теряются.
+- Авария при checkpoint: `meta.json` указывает либо на старое поколение (файлы старого поколения ещё не удалены), либо на новое (snapshot/journal нового уже fsync). Удаление старых файлов идёт после успешной замены meta.
+- Авария при сохранении: (a) до замены пользовательского файла — черновик цел; (b) после замены до записи `saved` — черновик остаётся и может привести к повторному предложению сохранить; данные не теряются; (c) после `saved` до удаления — удаляется при старте.
+- Переполнение диска/ошибка записи журнала → `draft_append` возвращает `DRAFT_IO`; frontend показывает постоянное предупреждение и пытается выполнить checkpoint при следующем изменении; сохранение в пользовательский файл остаётся доступным.
+- Отключение питания: последние кадры/journal без `fsync`, а также файлы snapshot до завершения checkpoint могут отсутствовать; восстановление ограничивается последним завершённым snapshot + целыми кадрами. Абсолютная сохранность не обещается.
+- Содержимое черновиков не попадает в SQLite, backup, логи и диагностический отчёт.
+
+## 4. JSON: настройки, манифесты, превью
+
+- `settings.json` — схема и дефолты в CONFIGURATION.md; валидация/миграции в `cat-core/settings`; при повреждении файл не перезаписывается (см. MODULES.md).
+- `manifest.json` backup и update manifest версионируются (`schemaVersion`/`formatVersion`); неизвестная/более новая версия отклоняется с `*_SCHEMA_UNSUPPORTED`/`UPDATE_INVALID_RESPONSE`.
+- Update manifest и backup не содержат пользовательских данных.
+
+## 5. Восстановление окна
+
+`ui_state.window_*` обновляется backend'ом по событиям окна с debounce ~500 мс (move/resize) и немедленно при maximize/restore. При старте окно создаётся скрытым; сохранённые координаты/размер проверяются на пересечение с рабочей областью доступных мониторов; при невалидности — размер по умолчанию/центрирование. После показа frontend получает `bootstrap` и применяет сессию.

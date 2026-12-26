@@ -1,0 +1,11 @@
+pub mod probe;
+
+use cat_core::{AppError, AppInfo};
+
+/// Returns application identity/version metadata.
+///
+/// Stage 1 connectivity check and the first real command of the app contract.
+#[tauri::command]
+pub async fn app_info() -> Result<AppInfo, AppError> {
+    Ok(AppInfo::current())
+}

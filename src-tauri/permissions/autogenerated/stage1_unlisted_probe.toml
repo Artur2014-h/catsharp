@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-stage1-unlisted-probe"
+description = "Enables the stage1_unlisted_probe command without any pre-configured scope."
+commands.allow = ["stage1_unlisted_probe"]
+
+[[permission]]
+identifier = "deny-stage1-unlisted-probe"
+description = "Denies the stage1_unlisted_probe command without any pre-configured scope."
+commands.deny = ["stage1_unlisted_probe"]

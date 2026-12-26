@@ -1,0 +1,152 @@
+:root {
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: #1f2328;
+  background: #f3f4f6;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  min-width: 320px;
+}
+
+.stage1-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.stage1-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 16px;
+  color: #fff;
+  background: #1f4e8c;
+}
+
+.stage1-header h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.stage1-version {
+  margin-left: auto;
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.stage1-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+}
+
+.stage1-editor-card,
+.stage1-probe {
+  padding: 12px;
+  background: #fff;
+  border: 1px solid #d0d7de;
+}
+
+.stage1-editor-card {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 240px;
+}
+
+.stage1-editor-card h2,
+.stage1-probe h2 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.stage1-hint {
+  margin: 0 0 8px;
+  color: #57606a;
+  font-size: 12px;
+}
+
+.stage1-editor {
+  flex: 1;
+  min-height: 180px;
+  overflow: auto;
+  border: 1px solid #d0d7de;
+}
+
+.stage1-editor .cm-editor {
+  height: 100%;
+}
+
+.stage1-probe-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stage1-probe ul {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.stage1-probe li {
+  display: grid;
+  grid-template-columns: 44px minmax(200px, 1fr) minmax(0, 1.4fr);
+  gap: 8px;
+  align-items: baseline;
+}
+
+.stage1-probe code {
+  overflow-wrap: anywhere;
+  color: #57606a;
+}
+
+.probe-ok {
+  color: #1a7f37;
+  font-weight: 600;
+}
+
+.probe-fail {
+  color: #cf222e;
+  font-weight: 600;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color: #e6edf3;
+    background: #1e1f22;
+  }
+
+  .stage1-editor-card,
+  .stage1-probe {
+    background: #2b2d30;
+    border-color: #4b5058;
+  }
+
+  .stage1-hint,
+  .stage1-probe code {
+    color: #a8b3bf;
+  }
+}

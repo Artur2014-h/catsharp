@@ -1,0 +1,117 @@
+# cat# — Модули
+
+Каждая подсистема имеет одну зону ответственности. Системная логика не дублируется во frontend; UI не выполняет файловых/процессных/сетевых операций.
+
+## 1. Editor
+
+- **Где:** `src/features/editor`, `crates/cat-core/src/formatters`.
+- **Ответственность:** CodeMirror-контроллер на pane; документы в `EditorState`; split-дерево panes; вкладки; язык/подсветка; автодополнение; поиск/замена в документе; undo/redo; запуск форматирования.
+- **Границы:** файловый ввод-вывод, черновики и сохранение — Documents/Session; форматирование текста — backend.
+- **Языковой реестр (16 групп Q-07 → 19 внутренних ID):**
+
+| Группа Q-07 | Внутренние ID | Расширения (основные) | Парсер CM6 |
+|---|---|---|---|
+| Rust | `rust` | `.rs` | `@codemirror/lang-rust` |
+| C и C++ | `c`, `cpp` | `.c`, `.h`; `.cpp`, `.cc`, `.cxx`, `.hpp`, `.hh`, `.hxx` | `@codemirror/lang-cpp` для обоих; отдельные ID и ручной выбор |
+| C# | `csharp` | `.cs` | StreamLanguage (clike C#) |
+| Python | `python` | `.py`, `.pyw` | `@codemirror/lang-python` |
+| JavaScript и TypeScript | `javascript`, `typescript` | `.js`, `.mjs`, `.cjs`, `.jsx`; `.ts`, `.mts`, `.cts`, `.tsx` | `@codemirror/lang-javascript` (варианты JS/TS/JSX/TSX в языке, не отдельные ID) |
+| HTML и CSS | `html`, `css` | `.html`, `.htm`; `.css` | `@codemirror/lang-html` (со встроенными CSS/JS), `@codemirror/lang-css` |
+| Java | `java` | `.java` | `@codemirror/lang-java` |
+| Go | `go` | `.go` | StreamLanguage (go) |
+| PHP | `php` | `.php` | `@codemirror/lang-php` |
+| SQL | `sql` | `.sql` | `@codemirror/lang-sql` |
+| JSON | `json` | `.json`, `.jsonc` (с оговоркой парсера) | `@codemirror/lang-json` |
+| YAML | `yaml` | `.yaml`, `.yml` | `@codemirror/lang-yaml` или StreamLanguage yaml (проверка в spike) |
+| TOML | `toml` | `.toml` | StreamLanguage toml |
+| XML | `xml` | `.xml`, `.xsd`, `.xsl`, `.svg` (как текст) | `@codemirror/lang-xml` |
+| Markdown | `markdown` | `.md`, `.markdown` | `@codemirror/lang-markdown` |
+| Plain Text | `plaintext` | без известного расширения / ручной выбор | без language-пакета |
+
+Неоднозначные `.h` по умолчанию `c`, `.hpp` — `cpp`; ручной выбор языка хранится у вкладки (`languageOverride`) и восстанавливается в сессии. Пакеты грузятся лениво. C не «растворяется» в `cpp`: отдельные ID, отдельные подписи, тест реестра проверяет оба.
+
+- **Автодополнение:** `@codemirror/autocomplete`; провайдеры: ключевые слова/стандартные конструкции языка, синтаксический контекст, идентификаторы текущего документа. Без LSP, без межфайлового индекса, без вывода типов. Настройки: `enabled`, `delayMs`; для больших файлов отключается lightweight-профилем.
+- **Undo/redo:** история CodeMirror с `minDepth`, исключающим практический лимит шагов; память не бесконечна — растёт с числом/размером правок. История не восстанавливается из сессии; закрытие вкладки освобождает её.
+- **Форматирование:** см. `formatters` и SECURITY.md. Результат применяется одной транзакцией; недоступный инструмент/ошибка → локализованное уведомление, буфер не меняется.
+- **Ошибки:** `FORMATTER_NOT_FOUND`, `FORMATTER_FAILED`, `FORMATTER_TIMEOUT`, `FORMATTER_CANCELLED`, `FORMATTER_OUTPUT_TOO_LARGE`; документные ошибки приходят из Documents.
+
+## 2. Documents и Files
+
+- **Где:** `cat-core/documents`, `cat-core/files`, `cat-core/platform/windows_fs.rs`, `src-tauri/dialogs.rs`, `src/features/files`.
+- **Ответственность:** workspace-корень (handle); grants, выданные Rust-диалогами; реестр документов (`docId`); дерево и операции; чтение/декодирование/stamp; атомарное сохранение; recycle bin.
+- **Интерфейсы:** см. IPC_CONTRACTS.md, группы Workspace/Files/Documents. Ни одна команда не принимает произвольный абсолютный путь от renderer.
+- **Дерево:** одна корневая папка; ленивое чтение каталога; reparse points показываются как `reparse` и не раскрываются/не открываются в v1; сортировка: каталоги, затем файлы, natural/case-insensitive (деталь UI).
+- **Операции:** create file/folder, rename, copy, move, delete (recycle bin); overwrite запрещён (`ALREADY_EXISTS`); copy/move только внутри workspace через handle-относительные операции; reparse-источники/цели отклоняются.
+- **Документ:** `docId` (UUID), вид `workspace | external | untitled`, отображаемый путь, кодировка/EOL, `baseStamp` (fileId, size, mtime, sha256). Кодировки v1: UTF-8, UTF-8 BOM, UTF-16 LE/BE BOM; остальное — `UNSUPPORTED_ENCODING` (открытый вопрос о legacy-кодировках).
+- **Ошибки:** `PATH_OUTSIDE_SCOPE`, `INVALID_NAME`, `INVALID_PATH`, `NOT_FOUND`, `ALREADY_EXISTS`, `IS_DIRECTORY`, `NOT_A_DIRECTORY`, `REPARSE_POINT_UNSUPPORTED`, `FILE_TOO_LARGE`, `BINARY_FILE`, `UNSUPPORTED_ENCODING`, `DOCUMENT_CHANGED_ON_DISK`, `DOCUMENT_LOCKED`, `ACCESS_DENIED`, `FS_IO`, `TRASH_FAILED`, `CROSS_VOLUME_UNSUPPORTED`, `DOCUMENT_NOT_FOUND`, `GRANT_NOT_FOUND`.
+- **Тесты:** таблица атак (traversal, UNC/устройства, ADS, зарезервированные имена, extended paths), handle-relative TOCTOU, атомарная запись/конфликты, copy/move/rename, кодировки/EOL, большие файлы.
+
+## 3. Git
+
+- **Где:** `cat-core/git`, `src/features/git`.
+- **Репозиторий:** определяется от активного workspace через `git rev-parse`; допускается workspace как подкаталог репозитория (repo root может быть выше). `.git`-файл (worktree/submodule) поддерживается. Все операции выполняются для обнаруженного repo root; UI показывает repo-relative пути.
+- **Функции Q-14:** статус (branch, ahead/behind, staged/unstaged/untracked/conflicted), stage/unstage, commit (staged), push, pull, список локальных веток и checkout, история с пагинацией, diff working/staged/commit.
+- **Семантика pull:** `git -c pull.rebase=false pull --no-edit` — без интерактивного редактора; конфликты возвращаются как `GIT_CONFLICT`, отражаются в статусе; UI разрешения конфликтов не входит (Q-24 исключает merge-инструменты). Push без force; отсутствие upstream → `GIT_NO_UPSTREAM`. Credentials — только системный Git/Credential Manager; приложение их не хранит. `GIT_TERMINAL_PROMPT=0`.
+- **Безопасность:** только разрешённые подкоманды; `-C <repoRoot>`, `--no-pager`, `--no-ext-diff`, `--no-textconv`; repo-relative пути валидируются и передаются после `--`; ветка сверяется со списком/`check-ref-format`; сообщение commit — отдельный аргумент `-m`. Хуки/конфигурация Git — остаточный риск (см. SECURITY.md).
+- **Ошибки:** `GIT_NOT_AVAILABLE`, `GIT_NOT_REPOSITORY`, `GIT_COMMAND_FAILED`, `GIT_AUTH_REQUIRED`, `GIT_CONFLICT`, `GIT_NO_UPSTREAM`, `GIT_TIMEOUT`, `GIT_CANCELLED`, `GIT_INVALID_PATH`, `GIT_INVALID_REF`.
+- **Тесты:** временные репозитории, porcelain v2/форматы, staged/unstaged/untracked/conflict, add/commit/branch/history, repo root выше workspace, ошибки/отмена/таймаут; реальный push/pull — ручной smoke.
+
+## 4. Terminal
+
+- **Где:** `cat-core/terminal`, `src/features/terminal`.
+- **Ответственность:** одна PTY-сессия (`portable-pty`/ConPTY); shell `powershell` (`powershell.exe`) или `cmd` (`cmd.exe`) из настроек; cwd = настройка или workspace/домашняя директория; resize; запись ввода; завершение дерева процессов.
+- **Поток:** `terminal_open` создаёт сессию и два Tauri `Channel`: raw output (`ArrayBuffer`, байты PTY) и типизированный exit. Вывод батчится ~16 мс; backpressure: ограниченная очередь, при переполнении пауза чтения (не потеря данных). Скрытие панели не завершает процесс; закрытие панели/приложения завершает.
+- **Ошибки:** `TERMINAL_ALREADY_OPEN`, `TERMINAL_NOT_FOUND`, `TERMINAL_SPAWN_FAILED`, `INVALID_TERMINAL_SIZE`, `INVALID_WORKING_DIRECTORY`, `TERMINAL_IO`.
+- **Тесты:** профили shell, валидация cwd/размера, lifecycle/очистка, Unicode/Ctrl+C/resize — ручной smoke; автоматические — с моками/реальным короткоживущим процессом.
+
+## 5. Search
+
+- **В документе:** CodeMirror search/replace (regex, case, whole word), локализованная панель через `phrases`.
+- **По проекту:** активный workspace; параллельный обход `ignore::WalkBuilder` в режиме «без семантических фильтров» (hidden/gitignore не исключаются), но каталог `.git`, reparse points, бинарные (NUL в первых 8 КиБ) и файлы > 4 МиБ пропускаются; фильтр расширений сужает выбор. `regex` crate (линейное время; без lookaround/backrefs). Ошибка regex → `SEARCH_INVALID_REGEX`.
+- **Поток/лимиты:** `search_project(req, onEvent: Channel<SearchEvent>) -> searchId`; батчи до 50 совпадений, общий лимит 1000, `truncated` и `skippedFiles` в итоге; отмена через `cancel_search(id)` проверяется в обходе и чтении; результаты содержат `filePath` (workspace-relative), line/column, preview. Файлы > лимита не читаются целиком; файл, выросший после stat, ограничивается при чтении.
+- **Ошибки:** `NO_WORKSPACE`, `SEARCH_INVALID_REGEX`, `SEARCH_NOT_FOUND`, `SEARCH_IO`.
+- **Тесты:** literal/case/regex/расширения, кириллица, отмена на большом дереве, лимиты и skipped/truncated, отсутствие обхода reparse/`.git`, отсутствие блокировки UI.
+
+## 6. Settings
+
+- **Где:** `cat-core/settings`, `src/features/settings`.
+- **Ответственность:** `settings.json`, схема/дефолты/валидация, миграции, атомарная запись, импорт/экспорт JSON, backup/restore (с `backup.rs`).
+- **Поведение при повреждении:** невалидный JSON/схема — файл не перезаписывается; приложение стартует с дефолтами в памяти, показывает ошибку и путь к сохранённому оригиналу. `schemaVersion > CURRENT` — режим несовместимости: файл не изменяется, настройки не сохраняются до решения пользователя. Старая версия — миграция в памяти, запись только после успешной валидации.
+- **Ошибки:** `SETTINGS_INVALID`, `SETTINGS_SCHEMA_UNSUPPORTED`, `SETTINGS_IO`, `BACKUP_INVALID`, `BACKUP_SCHEMA_UNSUPPORTED`, `RESTORE_PENDING`.
+- **Тесты:** миграции, границы значений, повреждённый JSON/неизвестные поля, атомарная запись, импорт/экспорт, zip-slip/манифест backup.
+
+## 7. Themes
+
+- **Где:** `src/features/themes`, `src/styles/tokens.css`.
+- **Ответственность:** `light`/`dark`/`system` (Q-12), live-реакция на Windows, токены для всех app-owned элементов и CM/xterm. Пользовательских тем/CSS-плагинов нет.
+- **Тесты:** переключение, системная тема, отсутствие hardcoded цветов (ревью/линт).
+
+## 8. Markdown
+
+- **Где:** `src/features/markdown`, `src-tauri/src/protocol.rs`.
+- **Ответственность:** `lang-markdown`, preview (GFM, таблицы, code), `rehype-sanitize`, raw HTML отключён; переключение «Редактор/Просмотр»; ссылки — `open_external_url` с whitelist `https`/`http`/`mailto`; локальные растровые изображения — `http://cat-asset.localhost/doc/<docId>/<relative>` (protocol handler в Rust проверяет docId, базовый каталог, относительный путь без traversal/reparse; MIME только png/jpg/jpeg/gif/webp/bmp; SVG и внешние изображения запрещены CSP). Без sync scroll/TOC/диаграмм/экспорта.
+- **Тесты:** XSS/raw HTML, `javascript:`/`file:` ссылки, traversal в asset URL, закрытый docId, reparse, MIME, отсутствие изображения у untitled без workspace.
+
+## 9. Diff
+
+- **Где:** `src/features/diff`, `cat-core/documents` (чтение), `cat-core/git` (blob sources).
+- **Ответственность:** read-only двухпанельный `@codemirror/merge` (`MergeView`) с подсветкой добавленных/удалённых/изменённых строк и синхронной прокруткой; без применения hunks/merge.
+- **Источники:** два выбранных файла (через grants), два открытых буфера, либо Git `DiffPair` для working/staged/commit. Git diff получает old/new текст через `git show`/-handle-чтение; backend не считает diff.
+- **Лимиты:** при стороне > 2 МиБ показывается предупреждение с подтверждением; жёсткий предел 32 МиБ на сторону; бинарный файл → `DIFF_BINARY_UNSUPPORTED`; большие diff не запускаются молча.
+- **Ошибки:** `DIFF_BINARY_UNSUPPORTED`, `DIFF_TOO_LARGE`, `DIFF_SOURCE_NOT_FOUND`, плюс ошибки Git/документов.
+- **Тесты:** read-only, смена источника, лимиты, sync scroll (компонентный), Git-пары.
+
+## 10. Session
+
+- **Где:** `cat-core/session`, `cat-core/backup.rs`, `src/features/session`.
+- **Ответственность:** SQLite-состояние UI, дерево panes/вкладки, окно; журналы черновиков; восстановление; очистка. Не хранит контент документов в SQLite.
+- **Команды:** `session_save`, `draft_begin`, `draft_append`, `draft_checkpoint`, `draft_read`, `draft_delete`. Протокол и гарантии — в DATABASE.md.
+- **Ошибки:** `SESSION_INVALID`, `SESSION_IO`, `DRAFT_NOT_FOUND`, `DRAFT_GENERATION_STALE`, `DRAFT_SEQUENCE_GAP`, `DRAFT_CORRUPT`, `DB_ERROR`, `DB_SCHEMA_UNSUPPORTED`.
+- **Тесты:** восстановление порядка/дерева/активных вкладок, crash-replay при обрыве журнала, неполный кадр, CRC-ошибка, checkpoint во время append, save vs crash, reconciliation, WAL backup/restore.
+
+## 11. Сквозные модули
+
+- **Diagnostics** (`cat-core/diagnostics`): версия, ОС, WebView2, версии схем, integrity БД, git/powershell/cmd/formatters, состояние черновиков/update-конфигурации. Без отправки.
+- **Updates** (`cat-core/updates`): HTTPS manifest, semver, `UpdateCheck`; только открытие URL в браузере.
+- **ProcessRunner** (`cat-core/process`): единая точка запуска `git.exe`, formatters, диагностических `--version`; массив аргументов, Job Object, таймаут/отмена, лимиты вывода.
+- **i18n / Toast / Error presentation:** frontend; exhaustive mapping `ErrorCode` → RU/EN ключ (проверяется типами).

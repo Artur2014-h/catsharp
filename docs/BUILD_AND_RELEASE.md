@@ -1,0 +1,54 @@
+# cat# — Сборка и распространение
+
+## 1. Окружение сборки (Windows 10/11 x64)
+
+- Rust stable (канал фиксируется `rust-toolchain.toml`), MSVC build tools, Node.js LTS + npm, Tauri CLI 2 (devDependency), WebView2 Runtime для запуска.
+- WiX Toolset требуется Tauri для MSI (ставится/кэшируется Tauri CLI); Visual C++ runtime линкуется статически (`build.windows.staticVCRuntime=true` по умолчанию).
+- Точные версии пакетов фиксируются в `Cargo.lock`/`package-lock.json` после compatibility spike (этап 1). Никаких диапазонов в release-сборке.
+
+## 2. Идентификаторы и каталоги
+
+- Отображаемое имя: `cat#` (`productName`), exe: `catsharp.exe` (`mainBinaryName`), identifier: `com.catsharp.desktop`.
+- Данные: `%LOCALAPPDATA%\com.catsharp.desktop\` через `app_local_data_dir()` — одинаково для MSI и portable. Portable не пишет рядом с exe.
+- Иконки: placeholder допустим в dev; финальный логотип предоставляется к релизу.
+
+## 3. Debug
+
+- `npm run tauri dev` (Vite dev server + debug Rust + devtools). Dev CSP может отличаться от production; release CSP проверяется отдельно.
+- Debug использует тот же identifier; для изоляции данных dev допускается отдельный identifier/каталог (решение этапа 1, не влияет на продукт).
+
+## 4. Release
+
+1. `npm run check:versions` — версии в `package.json`, `Cargo.toml` (workspace/пакет), `tauri.conf.json` совпадают (semver). Один источник не навязывается: скрипт `bump` обновляет все три; release не собирается при расхождении.
+2. `npm run build` — `tsc --noEmit` + Vite production bundle.
+3. `npm run check:bindings` — `src/bindings.ts` соответствует Rust-контрактам.
+4. `npm run tauri build`:
+   - **MSI (Windows Installer)** — `bundle.targets: ["msi"]`; per-user установка без admin (настройка WiX по умолчанию/явная), `upgradeCode` фиксируется в `tauri.conf.json` и не меняется между версиями; язык установщика — `en-US` (язык мастера установщика определяется MSI/ОС; это системный UI).
+   - WebView2: `webviewInstallMode = downloadBootstrapper` по умолчанию; при отсутствии Runtime установщик загрузит bootstrapper (нужен интернет) — фиксируется в README. Offline runtime не входит в v1.
+   - **Portable zip** — `catsharp.exe` + `README-portable.txt` (требования: Windows 10/11 x64 + WebView2 Evergreen). Собирается из release exe; portable не устанавливает Runtime и не пишет данные рядом с exe.
+5. Артефакты копируются скриптом в `dist/release/<version>/` с `SHA256SUMS.txt`; `dist/` в `.gitignore`.
+
+## 5. Проверка собранных версий (Build Verification)
+
+- `verify-build` проверяет: наличие MSI/portable zip, PE-версию `catsharp.exe` (`VersionInfo`), совпадение версии с `package.json`, запуск `catsharp.exe --self-test --report <temp>` из распакованного portable (без показа окна: инициализация путей/БД/настроек/версий, проверка WebView2/инструментов, запись JSON-отчёта, exit 0/1), SHA-256 всех артефактов, отсутствие в dist лишних файлов.
+- Ручная проверка перед релизом: установка MSI на чистую Windows 10/11 (или VM), запуск, обновление поверх предыдущей версии (тот же upgradeCode), удаление; запуск portable на машине с/без WebView2; smoke-сценарий редактора/файлов/Git/терминала.
+- Автоматизированного полноценного CI/CD, подписи кода и авто-публикации нет (Q-34). Скрипты запускаются локально.
+
+## 6. Версия и каналы
+
+- Semver `MAJOR.MINOR.PATCH`; pre-release не требуется. MSI version выводится из semver (major/minor ≤255, patch ≤65535 — ограничение MSI учитывается при bump).
+- Отображение версии: «О программе»/диагностика/`--version`/self-test.
+- Каналов обновлений и downgrade-логики нет.
+
+## 7. Обновления (Q-29)
+
+- Приложение не устанавливает обновления. `check_update` читает статический HTTPS manifest (схема — DATABASE.md) и предлагает скачать новую версию через браузер.
+- URL manifest задаётся compile-time (`UPDATE_MANIFEST_URL`); до предоставления URL релизный чек-лист фиксирует `NotConfigured`. Хостинг manifest/установщиков и URL — открытый вопрос к релизу, не блокирует разработку.
+- Подпись кода и manifest не обязательны; SHA-256 установщика публикуется рядом для ручной проверки.
+
+## 8. Ресурсы и упаковка
+
+- Frontend встраивается Tauri (`frontendDist: ../dist`), отдельных runtime-файлов не требуется.
+- Rust backend и frontend — один exe; внешние инструменты (git, formatters, WebView2) не поставляются, обнаруживаются в системе.
+- Release-профиль: LTO, strip, opt-level по результатам замеров; без паники при штатных ошибках (panic hook + лог).
+- Лицензии/уведомления зависимостей — по необходимости при публикации; не влияет на архитектуру.

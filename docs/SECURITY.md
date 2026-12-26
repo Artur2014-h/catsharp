@@ -1,0 +1,108 @@
+# cat# — Безопасность (Windows)
+
+## 1. Модель угроз и границы доверия
+
+- **Доверяем:** код приложения (Rust, frontend bundle), Windows, установленные пользователем Git/formatters, файлы в workspace.
+- **Не доверяем:** содержимое открытых файлов/проектов, пути и аргументы, приходящие из renderer, ответы сети (update manifest), содержимое Markdown.
+- **Renderer считается доверенным, но не всесильным:** CSP исключает загрузку remote-кода и XSS; при этом renderer по определению может вызывать разрешённые команды, включая терминал (запуск shell) и настройку Git executable. Поэтому компрометация renderer = выполнение кода с правами пользователя; основная защита — отсутствие remote-контента, строгий CSP, allowlist команд и валидация входов. Это документированный предел, а не песочница.
+- Без отдельной тяжёлой песочницы, антивирусной инфраструктуры, сетевого контроля и шифрования данных приложения.
+
+## 2. Файловая система: PathPolicy и WinFs
+
+### 2.1 Что принимает renderer
+
+- Только `relPath` (workspace-relative), `LeafName` (новое имя), непрозрачные `docId`/`grantId`/`draftId`. Абсолютные пути, UNC, `\\?\`, device paths, drive-relative (`C:foo`) от renderer **не принимаются**.
+- Корни (workspace, выбранный файл) выдаются только нативными диалогами из Rust. Список разрешённых путей — не строки, а capability-объекты: handle корневого/родительского каталога + имя листа.
+
+### 2.2 Лексическая валидация имён (`RelPath`, `LeafName`)
+
+- Отклоняются: пустые компоненты, `.`/`..`, абсолютные/rooted/prefix-компоненты, NUL, управляющие символы, `:` (ADS и streams), `"`, `<`, `>`, `|`, `?`, `*`, завершающие точку/пробел, зарезервированные имена DOS (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, включая варианты с расширением и superscript-цифрами) в любом регистре.
+- Имя проверяется как один компонент; `RelPath` собирается из проверенных компонентов. Длина не ограничивается `MAX_PATH`: Win32-вызовы получают handle/NT-пути, поддерживающие длинные имена; ограничения файловой системы возвращаются как `INVALID_NAME`/`FS_IO`.
+- `workspace_root` нормализуется через handle (`GetFinalPathNameByHandleW`), показывается пользователю в удобном виде; UNC-корень, выбранный пользователем, и длинные пути поддерживаются. Device-пути и тома без файловой системы отклоняются при открытии корня.
+
+### 2.3 TOCTOU и reparse points
+
+**Запрещён паттерн** «canonicalize/строковый prefix-check, затем `std::fs::*` по строке». Все операции в workspace идут через `WinFs`:
+
+1. Корневой каталог открывается при выборе workspace и удерживается как handle (`FILE_FLAG_BACKUP_SEMANTICS`).
+2. `RelPath` обходится **покомпонентно относительно handle**: для каждого промежуточного каталога открывается handle с `FILE_FLAG_OPEN_REPARSE_POINT` / проверкой `FILE_ATTRIBUTE_REPARSE_POINT`; reparse point (symlink, junction, mount point, app-exec link) → `REPARSE_POINT_UNSUPPORTED`, обход не выполняется.
+3. Создание/чтение/запись/rename/delete/copy/move выполняются относительно handle родительского каталога с проверенным leaf-именем (NT relative операции / `SetFileInformationByHandle`), поэтому подмена промежуточного каталога на junction после проверки невозможна: проверка и операция относятся к одному handle.
+4. Права не определяются сравнением строк: принадлежность гарантируется самим способом открытия (relative to root handle). Для диагностики/отображения `GetFinalPathNameByHandleW` может возвращать итоговый путь, но он не используется для авторизации.
+5. Для файлов вне workspace: Rust-диалог даёт путь; backend открывает **родительский каталог** и запоминает handle + leaf. Документ/операция работают относительно этого handle; подмена пути в файловой системе после выбора не даёт доступа к другому файлу. При сессионном восстановлении handle открывается заново из доверенного пути в БД, reparse-компоненты не допускаются; при расхождении file identity документ помечается missing/changed, а не открывается вслепую.
+
+### 2.4 Идентичность и штамп файла
+
+`FileStamp = { fileId (volume serial + file index), size, mtimeMs, sha256 }`. `fileId` читается из handle; хэш — из прочитанного содержимого. Штамп хранится в реестре документов backend, не принимается от renderer.
+
+## 3. Чтение и атомарное сохранение
+
+- **Открытие:** handle открывается без follow reparse, проверяются тип (обычный файл, не каталог/устройство), размер до чтения (≤ 32 МиБ; > 4 МиБ — подтверждение пользователя), содержимое читается из того же handle; бинарные (NUL) и неподдерживаемые кодировки отклоняются.
+- **Сохранение существующего файла:**
+  1. Цель открывается относительно handle родителя с разделяемым доступом `FILE_SHARE_READ | FILE_SHARE_DELETE` (без `FILE_SHARE_WRITE`): другие писатели не могут открыть файл, пока идёт проверка/запись; если писатель уже открыт — `DOCUMENT_LOCKED`.
+  2. Проверяются `fileId` и SHA-256 текущего содержимого против `baseStamp`; несовпадение → `DOCUMENT_CHANGED_ON_DISK` (без записи). `force=true` — только после явного выбора; при этом всё равно проверяется, что цель — обычный файл (не reparse).
+  3. В том же родительском каталоге через handle создаётся временный файл с случайным именем; на него копируется security descriptor исходного файла (DACL), пишется содержимое, `FlushFileBuffers`.
+  4. Временный файл атомарно переименовывается поверх цели relative-операцией с replace (`FILE_RENAME_FLAG_REPLACE_IF_EXISTS`); исходный handle ещё удерживается. При ошибке цель не изменяется, временный файл удаляется.
+  5. После успеха backend переоткрывает цель, проверяет/вычисляет новый `FileStamp`, закрывает старые handle, обновляет реестр и черновик.
+- **Новый файл/Save As:** save-диалог Rust подтверждает overwrite; создание идёт без replace (`FILE_CREATE`) либо, после подтверждения, тем же алгоритмом замены для существующей цели (без base-штампа, но с проверкой, что цель не reparse).
+- **Гарантии и пределы:** при ошибке ввода-вывода/замены оригинальный файл сохраняется; частично записанный файл не становится целевым. Это не абсолютная защита от отключения питания: без `fsync` каталога/ФС возможна потеря последнего rename или содержимого; `FlushFileBuffers` вызывается, но поведение определяется ФС/диском. Не-кооперирующиеся процессы и сетевые ФС могут обходить share-режимы; финальная замена — атомарна в пределах ФС, но не является транзакцией с внешними читателями.
+- **Удаление:** через Shell/Recycle Bin (`trash`/`IFileOperation`). Recycle API принимает путь, поэтому перед вызовом цель проверяется handle-относительно (не reparse, идентичность), а сразу после — передаётся уникальный путь; остаётся небольшое TOCTOU-окно между проверкой и shell-вызовом. Это принятый остаточный риск (уровень Low/Medium, см. RISK_REGISTER). Для операций, где корзина недоступна, приложение не удаляет файл безвозвратно автоматически.
+- **Copy/move:** источники и цели открываются handle-относительно; reparse не допускаются; существующая цель → `ALREADY_EXISTS`; move в пределах тома — атомарный rename relative-handle; на разных томах (если разрешить) — копирование в temp + rename + удаление источника; в v1 copy/move ограничены workspace/одним томом, ошибка `CROSS_VOLUME_UNSUPPORTED`.
+
+## 4. Grants, документы и custom protocol
+
+- `grantId` — одноразовый/краткоживущий идентификатор, выдаваемый `documents_pick_files`/`documents_pick_for_compare`; `document_open_grant`/`grant_read_text` потребляют его (повторно не используется). `docId` живёт, пока документ в реестре/сессии.
+- `cat-asset` handler: URL `http://cat-asset.localhost/doc/<docId>/<percent-encoded relative path>`. Только GET. Backend: docId должен быть в реестре (не закрыт); базовый каталог — родительский каталог документа (external) или корень workspace + каталог документа (workspace); для untitled без workspace — 404. Относительный путь декодируется один раз, проверяется как `RelPath` (без `..`/ADS/префиксов), обходится handle-относительно с запретом reparse; MIME определяется по расширению из whitelist растровых изображений (`png`, `jpg/jpeg`, `gif`, `webp`, `bmp`); SVG не отдаётся. Ответ: `Content-Type`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Content-Security-Policy: default-src 'none'`. Никаких листингов, произвольных расширений, HTML/JS.
+- `assetProtocol` Tauri отключён; frontend не получает файловых путей для самостоятельной загрузки.
+
+## 5. Tauri: capabilities, CSP, custom protocol
+
+- **Capabilities:** только окно `main`; разрешения только на `core:event:allow-listen`, `core:event:allow-unlisten` и `allow-<command>` для каждой app-команды, зарегистрированной через `AppManifest::commands` (не «все app-команды по умолчанию»). Нет `core:default`, `fs`, `shell`, `http`, `dialog`, `opener`, `process`. Нативные диалоги и открытие URL — только Rust API.
+- **CSP (production):**
+  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://cat-asset.localhost; font-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; media-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
+  `dangerousDisableAssetCspModification: ["style-src"]` — необходимо, чтобы Tauri не добавлял nonce/hash к `style-src` (иначе `'unsafe-inline'` игнорируется и runtime-стили CodeMirror/xterm блокируются). `script-src` не содержит `'unsafe-inline'`/`'unsafe-eval'`, nonce/hash Tauri добавляет автоматически. Remote-скрипты, iframe, формы, workers запрещены.
+- **Custom protocol:** регистрируется `register_uri_scheme_protocol`; на Windows URL — `http://cat-asset.localhost`, а не `cat-asset://`. CSP `img-src` включает именно этот origin. `useHttpsScheme` остаётся `false`.
+- **Окно:** одно; навигация по ссылкам внутри webview запрещена (все внешние ссылки — через команду с whitelist схем), новые окна запрещены. Devtools только в debug; в release отключены.
+- **Проверка:** CSP и capabilities проверяются на release-сборке (dev-режим Vite имеет отличия); тест этапа 1 проверяет, что все bindings-команды разрешены, а незарегистрированные отклонены.
+
+## 6. Внешние процессы
+
+`ProcessRunner` — единственная точка запуска:
+
+- Аргументы — только `Vec<OsString>`, без shell-строк; `CREATE_NO_WINDOW`; окружение наследуется с точечными добавлениями (`GIT_TERMINAL_PROMPT=0` и др.); cwd фиксирован.
+- stdout/stderr читаются одновременно (исключение deadlock), с раздельными лимитами; превышение → процесс завершается, ошибка `PROCESS_OUTPUT_LIMIT`.
+- Таймаут/отмена: пользовательская отмена или истёкший срок (значения в `limits.rs`, для network Git — минуты, для formatters — секунды) убивает всё дерево процессов через Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`), не только прямой процесс.
+- Коды возврата и stderr преобразуются в `AppError`; stderr не показывается пользователю сырым.
+
+### 6.1 Git
+
+- Используется системный `git.exe` (PATH или `git.executablePath` из настроек, должен быть существующим `.exe`; пользователь осознанно выбирает инструмент). Версия проверяется `--version`; отсутствие → `GIT_NOT_AVAILABLE`.
+- Только фиксированные подкоманды: `rev-parse`, `status --porcelain=v2 --branch -z`, `branch`, `add --`, `restore --staged --`/`reset`, `commit -m`, `push`, `pull`, `log`, `show`, `check-ref-format`, `switch`/`checkout`. `--no-pager`, `--no-ext-diff`, `--no-textconv`; никаких `--exec`, `-c` из пользовательского ввода, произвольных URL/refspec.
+- Пути — `RepoRelPath` (валидация как `RelPath`) после `--`; ветка — из списка локальных веток либо прошедшая `check-ref-format --branch`.
+- Pull: `-c pull.rebase=false pull --no-edit`; push без force; никаких credential-хранилищ приложения — только системный Git/Credential Manager. GUI-приглашения GCM могут появляться как отдельные окна ОС; пароли не проходят через IPC/логи.
+- **Остаточные риски:** Git выполняет хуки (`.git/hooks`), clean/smudge filters, fsmonitor, credential helpers, merge drivers и читает конфигурацию пользователя/репозитория — это исполнение кода с правами пользователя. Приложение не отключает хуки (иначе ломает ожидаемое поведение Git) и не вводит trust-диалог; trust-модель: открывать только доверенные репозитории. `--no-ext-diff --no-textconv` исключают внешние diff-инструменты для отображаемых diff-ов. Не использовать приложение для недоверенных репозиториев с чужими hooks/config — документируется пользователю.
+
+### 6.2 Formatters
+
+Только три семейства (Q-23), отдельные allowlist-профили без универсальных флагов:
+
+| Язык | Инструмент | Аргументы (stdin → stdout) | Изоляция конфигурации |
+|---|---|---|---|
+| Rust | `rustfmt.exe` (PATH) | `--emit stdout --edition <2015|2018|2021|2024> --quiet --config-path <пустой temp-каталог>`; текст в stdin | cwd = отдельный temp-каталог; проектный `rustfmt.toml` не читается. Edition: из ближайшего `Cargo.toml` в workspace (package/workspace.package; при `edition.workspace=true` — корневой манифест), иначе 2024 |
+| Python | `black.exe`/`black` (PATH) | `--quiet --no-cache --config <пустой temp.toml> --stdin-filename <temp>/draft.py -`; текст в stdin | явный пустой конфиг + cwd temp; `pyproject.toml`/`~/.black` не читаются |
+| JS/TS/JSON/CSS/HTML/Markdown | `node.exe <prettier>/bin/prettier.cjs` | `--no-config --no-editorconfig --log-level silent --parser <babel|typescript|json|css|html|markdown>`; текст в stdin | только глобально установленный Prettier: `prettier.cjs` ищется в `%APPDATA%\npm\node_modules\prettier\bin\prettier.cjs` (и системных аналогах), `node.exe` — в PATH; `.cmd`-шим не запускается, проектный `node_modules` игнорируется |
+
+- Фактические флаги проверяются на этапе 1 против установленных версий; при несовместимости версии инструмент помечается недоступным, а не запускается с догадками.
+- Вход ≤ 4 МиБ, выход ограничен (≤ max(4×вход, вход+1 МиБ) и ≤ 32 МиБ); превышение → `FORMATTER_OUTPUT_TOO_LARGE`, буфер не меняется. Таймаут 15 с, отмена; stderr ограничен; stdin закрывается; stdout должен быть валидным UTF-8.
+- Formatters не пишут в пользовательский файл (только stdin/stdout); проектное форматирование не запускается; сетевые плагины Prettier не поддерживаются.
+- Остаточный риск: запущенный пользователем инструмент сам по себе является кодом с его правами; PATH/глобальные пакеты должны быть доверенными. Кода приложения, загружающего произвольные конфиги проекта, нет.
+
+## 7. Сеть, обновления, конфигурация, приватность
+
+- Единственный исходящий запрос — HTTPS GET update manifest (rustls, проверка TLS, таймаут, лимит ответа 64 КиБ, только HTTPS, редиректы не более 2 и только HTTPS). URL задаётся compile-time; если не задан — `NotConfigured`. Никакой телеметрии, авто-загрузки/установки. Подпись manifest не проверяется (Q-34 не требует signing); пользователь скачивает установщик вручную через браузер и может сверить SHA-256.
+- Markdown: raw HTML не рендерится, sanitize; ссылки только `https/http/mailto` через Rust; внешние изображения запрещены CSP; локальные — через `cat-asset`.
+- Настройки: строгая JSON-схема, лимит размера (1 МиБ), `git.executablePath` только абсолютный `.exe`, `terminal.workingDirectory` — существующий каталог, shell только enum `powershell|cmd`; импорт — замена целиком после валидации. Backup/restore — см. DATABASE.md; архив не содержит документов/черновиков.
+- Черновики содержат текст документов в `%LOCALAPPDATA%`; права наследуются от каталога пользователя; исключены из backup/логов/диагностики.
+
+## 8. Остаточные риски (кратко)
+
+Полный список — RISK_REGISTER.md. Ключевые: XSS→RCE через легитимные terminal/settings-команды (снижается CSP/отсутствием remote-контента); Git hooks/config; recycle-bin TOCTOU; отключение питания при записи; системные диалоги на языке ОС; неподписанный update manifest; отсутствие полноценной песочницы процессов.
