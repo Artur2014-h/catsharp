@@ -12,7 +12,32 @@ import {
 import type { AppError, StampStatus } from "../bindings";
 import { Modal } from "../components/Modal";
 import { useToast } from "../components/Toast";
+import {
+  activatePane as activatePaneInLayout,
+  activateTab as activateTabInLayout,
+  activeTabOfPane,
+  createInitialLayout,
+  findPaneIdForTab,
+  findTabIdForDocument,
+  insertTab,
+  listPaneIds,
+  moveTab as moveTabInLayout,
+  removePane,
+  removeTab,
+  setTabLanguageOverride,
+  splitPane as splitPaneInLayout,
+  type EditorLayoutState,
+  type EditorTab,
+  type PaneId,
+  type SplitDirection,
+} from "../features/editor/layout";
+import {
+  canFormatLanguage,
+  resolveLanguageId,
+  type LanguageId,
+} from "../features/editor/languages";
 import { useI18n } from "../i18n";
+import { formatDocument } from "../services/editor";
 import { toAppError } from "../services/errors";
 import * as fileService from "../services/files";
 import type { DocSummary, FileStat, LoadedDocument, SavedDocument } from "../services/files";
@@ -93,6 +118,19 @@ type DocumentSession = {
   revision: number;
 };
 
+export type DocumentViewState = {
+  document: LoadedDocument;
+  text: string;
+  dirty: boolean;
+  revision: number;
+};
+
+export type FormatApplyResult = {
+  tabId: string;
+  docId: string;
+  text: string;
+};
+
 type ModalState =
   | { kind: "discard"; name: string; resolve: (ok: boolean) => void }
   | { kind: "large"; name: string; size: string; resolve: (ok: boolean) => void }
@@ -103,12 +141,26 @@ type ModalState =
     };
 
 export type DocumentsContextValue = {
+  // Active document (the active tab of the active pane) compatibility surface.
   document: LoadedDocument | null;
   text: string;
   dirty: boolean;
   busy: boolean;
   revision: number;
   setText: (text: string) => void;
+  // Tabs and split panes.
+  layout: EditorLayoutState;
+  documentStates: Record<string, DocumentViewState>;
+  setTextForDocument: (docId: string, text: string) => void;
+  activatePane: (paneId: PaneId) => void;
+  activateTab: (paneId: PaneId, tabId: string) => void;
+  closeTab: (paneId: PaneId, tabId: string) => Promise<void>;
+  moveTab: (tabId: string, targetPaneId: PaneId, index?: number) => void;
+  splitActive: (direction: SplitDirection) => void;
+  closePane: (paneId: PaneId) => Promise<void>;
+  setTabLanguage: (tabId: string, languageOverride: LanguageId | null) => void;
+  formatActive: () => Promise<FormatApplyResult | null>;
+  // Document commands (File menu / Explorer).
   openWorkspaceFile: (relPath: string) => Promise<void>;
   openExternalFile: () => Promise<void>;
   newUntitled: () => Promise<void>;
@@ -127,24 +179,21 @@ export type DocumentsContextValue = {
 
 const DocumentsContext = createContext<DocumentsContextValue | null>(null);
 
-/**
- * Owns the open-document sessions and the single active editor buffer.
- *
- * Stage 3 exposes one editor area (tabs are Stage 4), but switching files must
- * not discard unsaved edits: every opened document keeps its own text,
- * baseline and dirty state in this store, keyed by opaque `docId`. Opening a
- * file that is already in the store (or already registered in the backend)
- * reactivates the same session instead of creating a duplicate. Explicit
- * Close/Reload still ask before discarding dirty changes.
- */
+/** Owns open-document sessions, tabs and the arbitrary split-pane layout. */
 export function DocumentsProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
   const { t, formatError: formatAppError } = useI18n();
 
   const [sessions, setSessionsState] = useState<Record<string, DocumentSession>>({});
   const sessionsRef = useRef<Record<string, DocumentSession>>({});
-  const [activeId, setActiveIdState] = useState<string | null>(null);
-  const activeIdRef = useRef<string | null>(null);
+
+  const initialLayoutRef = useRef<EditorLayoutState | null>(null);
+  if (!initialLayoutRef.current) initialLayoutRef.current = createInitialLayout("pane-1");
+  const [layout, setLayoutState] = useState<EditorLayoutState>(initialLayoutRef.current);
+  const layoutRef = useRef<EditorLayoutState>(initialLayoutRef.current);
+  const paneCounterRef = useRef(1);
+  const splitCounterRef = useRef(0);
+  const tabCounterRef = useRef(0);
   const activeOrderRef = useRef<string[]>([]);
 
   const [busy, setBusyState] = useState(false);
@@ -154,18 +203,29 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
   const [modalState, setModalState] = useState<ModalState | null>(null);
   const modalRef = useRef<ModalState | null>(null);
 
+  const nextTabId = useCallback(() => `tab-${++tabCounterRef.current}`, []);
+  const nextPaneId = useCallback(() => `pane-${++paneCounterRef.current}`, []);
+
   const syncSessions = useCallback((next: Record<string, DocumentSession>) => {
     sessionsRef.current = next;
     setSessionsState(next);
   }, []);
 
-  const activate = useCallback((docId: string | null) => {
-    activeIdRef.current = docId;
-    setActiveIdState(docId);
+  const updateLayout = useCallback(
+    (updater: (current: EditorLayoutState) => EditorLayoutState): EditorLayoutState => {
+      const next = updater(layoutRef.current);
+      if (next !== layoutRef.current) {
+        layoutRef.current = next;
+        setLayoutState(next);
+      }
+      return next;
+    },
+    [],
+  );
+
+  const recordActivation = useCallback((docId: string) => {
+    activeOrderRef.current = [...activeOrderRef.current.filter((id) => id !== docId), docId];
     stampStatusRef.current = "unchanged";
-    if (docId) {
-      activeOrderRef.current = [...activeOrderRef.current.filter((id) => id !== docId), docId];
-    }
   }, []);
 
   const begin = useCallback((): boolean => {
@@ -225,34 +285,79 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     [showModal],
   );
 
-  const getActiveSession = useCallback((): DocumentSession | null => {
-    const id = activeIdRef.current;
-    return id ? sessionsRef.current[id] ?? null : null;
+  const getActiveTab = useCallback((): EditorTab | null => {
+    return activeTabOfPane(layoutRef.current, layoutRef.current.activePaneId);
   }, []);
+
+  const getActiveSession = useCallback((): DocumentSession | null => {
+    const tab = getActiveTab();
+    return tab ? sessionsRef.current[tab.docId] ?? null : null;
+  }, [getActiveTab]);
+
+  /** Finds and focuses the pane/tab that already owns `docId` (no duplicates). */
+  const activateDocument = useCallback(
+    (docId: string): boolean => {
+      const tabId = findTabIdForDocument(layoutRef.current, docId);
+      if (!tabId) return false;
+      const paneId = findPaneIdForTab(layoutRef.current, tabId);
+      if (!paneId) return false;
+      updateLayout((current) => activateTabInLayout(current, paneId, tabId));
+      recordActivation(docId);
+      return true;
+    },
+    [recordActivation, updateLayout],
+  );
 
   const removeSessions = useCallback(
     (ids: string[], closeOnBackend: boolean): boolean => {
-      const removeSet = new Set(ids);
+      const removeSet = new Set(ids.filter((id) => sessionsRef.current[id]));
       if (removeSet.size === 0) return false;
-      const next = { ...sessionsRef.current };
-      for (const id of ids) delete next[id];
-      sessionsRef.current = next;
-      setSessionsState(next);
+      const previousActiveDoc = getActiveTab()?.docId ?? null;
+
+      const nextSessions = { ...sessionsRef.current };
+      for (const id of removeSet) delete nextSessions[id];
+      syncSessions(nextSessions);
       activeOrderRef.current = activeOrderRef.current.filter((id) => !removeSet.has(id));
-      if (closeOnBackend) {
-        for (const id of ids) void fileService.closeDocument(id).catch(() => {});
+
+      const removedTabs = Object.values(layoutRef.current.tabs).filter((tab) =>
+        removeSet.has(tab.docId),
+      );
+      if (removedTabs.length > 0) {
+        let nextLayout = layoutRef.current;
+        for (const tab of removedTabs) {
+          nextLayout = removeTab(nextLayout, tab.id).state;
+        }
+        if (!nextLayout.panes[nextLayout.activePaneId]) {
+          const first = listPaneIds(nextLayout.tree)[0];
+          if (first) nextLayout = activatePaneInLayout(nextLayout, first);
+        }
+        updateLayout(() => nextLayout);
       }
-      if (activeIdRef.current && removeSet.has(activeIdRef.current)) {
-        const nextActive = activeOrderRef.current[activeOrderRef.current.length - 1] ?? null;
-        activate(nextActive);
+
+      if (closeOnBackend) {
+        for (const id of removeSet) void fileService.closeDocument(id).catch(() => {});
+      }
+
+      const activeRemoved = previousActiveDoc !== null && removeSet.has(previousActiveDoc);
+      const newActiveDoc = activeTabOfPane(layoutRef.current, layoutRef.current.activePaneId)?.docId ?? null;
+      if (activeRemoved || newActiveDoc === null) {
+        const preferred = [...activeOrderRef.current]
+          .reverse()
+          .find((docId) => findTabIdForDocument(layoutRef.current, docId) !== null);
+        if (preferred) {
+          activateDocument(preferred);
+        } else {
+          const tab = getActiveTab();
+          if (tab) recordActivation(tab.docId);
+        }
       }
       return true;
     },
-    [activate],
+    [activateDocument, getActiveTab, recordActivation, syncSessions, updateLayout],
   );
 
   const adoptLoadedDocument = useCallback(
-    (loaded: LoadedDocument) => {
+    (loaded: LoadedDocument, targetPaneId?: PaneId) => {
       const existing = sessionsRef.current[loaded.docId];
       if (existing) {
         // Reopening a document must never overwrite unsaved edits. A clean
@@ -266,19 +371,32 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
           };
           syncSessions({ ...sessionsRef.current, [loaded.docId]: updated });
         }
-        activate(loaded.docId);
-        return;
+      } else {
+        const session: DocumentSession = {
+          document: loaded,
+          text: loaded.text,
+          baselineText: loaded.text,
+          revision: 1,
+        };
+        syncSessions({ ...sessionsRef.current, [loaded.docId]: session });
       }
-      const session: DocumentSession = {
-        document: loaded,
-        text: loaded.text,
-        baselineText: loaded.text,
-        revision: 1,
+
+      if (existing && activateDocument(loaded.docId)) return;
+      if (!existing && activateDocument(loaded.docId)) return;
+
+      const tab: EditorTab = {
+        id: nextTabId(),
+        docId: loaded.docId,
+        languageOverride: null,
       };
-      syncSessions({ ...sessionsRef.current, [loaded.docId]: session });
-      activate(loaded.docId);
+      const preferredPane =
+        targetPaneId && layoutRef.current.panes[targetPaneId]
+          ? targetPaneId
+          : layoutRef.current.activePaneId;
+      updateLayout((current) => insertTab(current, preferredPane, tab));
+      recordActivation(loaded.docId);
     },
-    [activate, syncSessions],
+    [activateDocument, nextTabId, recordActivation, syncSessions, updateLayout],
   );
 
   const ensureOpenable = useCallback(
@@ -309,7 +427,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     fileService
       .createUntitledDocument()
       .then((summary) => {
-        if (cancelled || activeIdRef.current) {
+        if (cancelled || Object.keys(sessionsRef.current).length > 0) {
           void fileService.closeDocument(summary.docId).catch(() => {});
           return;
         }
@@ -321,7 +439,15 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
           revision: 1,
         };
         syncSessions({ ...sessionsRef.current, [loaded.docId]: session });
-        activate(loaded.docId);
+        const tab: EditorTab = {
+          id: nextTabId(),
+          docId: loaded.docId,
+          languageOverride: null,
+        };
+        updateLayout((current) =>
+          insertTab(current, current.activePaneId, tab),
+        );
+        recordActivation(loaded.docId);
       })
       .catch((error: unknown) => {
         if (!cancelled) console.error("cat# failed to create the initial untitled document", error);
@@ -329,13 +455,13 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [activate, syncSessions]);
+  }, [nextTabId, recordActivation, syncSessions, updateLayout]);
 
   const openWorkspaceFile = useCallback(
     async (relPath: string) => {
       if (busyRef.current) return;
-      // Single click on an already-open workspace file reactivates its buffer
-      // (including unsaved edits) without touching the backend again.
+      // Single click on an already-open workspace file activates its existing
+      // pane/tab and buffer (including unsaved edits) without touching backend.
       const wantedKey = pathKey(relPath);
       const existing = Object.values(sessionsRef.current).find(
         (session) =>
@@ -343,7 +469,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
           pathKey(session.document.displayPath) === wantedKey,
       );
       if (existing) {
-        activate(existing.document.docId);
+        activateDocument(existing.document.docId);
         return;
       }
       if (!begin()) return;
@@ -359,19 +485,20 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
         end();
       }
     },
-    [activate, adoptLoadedDocument, begin, end, ensureOpenable, reportError],
+    [activateDocument, adoptLoadedDocument, begin, end, ensureOpenable, reportError],
   );
 
   const openExternalFile = useCallback(async () => {
     if (!begin()) return;
     try {
       const grants = await fileService.pickExternalFiles();
-      const first = grants[0];
-      if (!first) return;
-      const stat = await fileService.statGrant(first.grantId);
-      if (!(await ensureOpenable(first.displayName, stat))) return;
-      const loaded = await fileService.openGrantDocument(first.grantId);
-      adoptLoadedDocument(loaded);
+      if (grants.length === 0) return;
+      for (const grant of grants) {
+        const stat = await fileService.statGrant(grant.grantId);
+        if (!(await ensureOpenable(grant.displayName, stat))) continue;
+        const loaded = await fileService.openGrantDocument(grant.grantId);
+        adoptLoadedDocument(loaded);
+      }
     } catch (error) {
       reportError(error);
     } finally {
@@ -384,7 +511,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     try {
       const summary = await fileService.createUntitledDocument();
       // Scratch untitled buffers that were never edited are replaced by the
-      // new one; dirty sessions stay in the store so no edits are lost.
+      // new one; dirty sessions stay open in their tabs so no edits are lost.
       const staleIds = Object.values(sessionsRef.current)
         .filter(
           (session) =>
@@ -534,39 +661,187 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     }
   }, [askConflict, begin, end, getActiveSession, reloadInternal, reportError, saveAs, saveInternal]);
 
-  const close = useCallback(async () => {
-    const session = getActiveSession();
-    if (!session || busyRef.current) return;
-    const docId = session.document.docId;
-    if (isDirtySession(session)) {
-      const discard = await askDiscard(session.document.title);
-      if (!discard) return;
-    }
-    if (!begin()) return;
-    try {
-      try {
-        await fileService.closeDocument(docId);
-      } catch (error) {
-        if (toAppError(error).code !== "DOCUMENT_NOT_FOUND") throw error;
+  const closeTab = useCallback(
+    async (paneId: PaneId, tabId: string) => {
+      const pane = layoutRef.current.panes[paneId];
+      const tab = layoutRef.current.tabs[tabId];
+      if (!pane || !tab || !pane.tabIds.includes(tabId) || busyRef.current) return;
+      const session = sessionsRef.current[tab.docId];
+      if (!session) {
+        removeSessions([tab.docId], false);
+        return;
       }
-      removeSessions([docId], false);
+      if (isDirtySession(session)) {
+        const discard = await askDiscard(session.document.title);
+        if (!discard) return;
+      }
+      if (!begin()) return;
+      try {
+        try {
+          await fileService.closeDocument(session.document.docId);
+        } catch (error) {
+          if (toAppError(error).code !== "DOCUMENT_NOT_FOUND") throw error;
+        }
+        removeSessions([session.document.docId], false);
+      } catch (error) {
+        reportError(error);
+      } finally {
+        end();
+      }
+    },
+    [askDiscard, begin, end, removeSessions, reportError],
+  );
+
+  const close = useCallback(async () => {
+    const paneId = layoutRef.current.activePaneId;
+    const tab = activeTabOfPane(layoutRef.current, paneId);
+    if (!tab) return;
+    await closeTab(paneId, tab.id);
+  }, [closeTab]);
+
+  const activateTab = useCallback(
+    (paneId: PaneId, tabId: string) => {
+      const tab = layoutRef.current.tabs[tabId];
+      if (!tab) return;
+      updateLayout((current) => activateTabInLayout(current, paneId, tabId));
+      recordActivation(tab.docId);
+    },
+    [recordActivation, updateLayout],
+  );
+
+  const activatePane = useCallback(
+    (paneId: PaneId) => {
+      const next = updateLayout((current) => activatePaneInLayout(current, paneId));
+      const tab = activeTabOfPane(next, paneId);
+      if (tab) recordActivation(tab.docId);
+    },
+    [recordActivation, updateLayout],
+  );
+
+  const moveTab = useCallback(
+    (tabId: string, targetPaneId: PaneId, index?: number) => {
+      if (!layoutRef.current.tabs[tabId] || !layoutRef.current.panes[targetPaneId]) return;
+      updateLayout((current) => moveTabInLayout(current, tabId, targetPaneId, index));
+      const tab = layoutRef.current.tabs[tabId];
+      if (tab) recordActivation(tab.docId);
+    },
+    [recordActivation, updateLayout],
+  );
+
+  const splitActive = useCallback(
+    (direction: SplitDirection) => {
+      const current = layoutRef.current;
+      const paneId = current.activePaneId;
+      const activeTab = activeTabOfPane(current, paneId);
+      if (!activeTab) return;
+      const newPaneId = nextPaneId();
+      const splitId = `split-${++splitCounterRef.current}`;
+      let next = updateLayout((state) =>
+        splitPaneInLayout(state, paneId, direction, newPaneId, splitId),
+      );
+      next = updateLayout((state) => moveTabInLayout(state, activeTab.id, newPaneId));
+      const tab = next.tabs[activeTab.id];
+      if (tab) recordActivation(tab.docId);
+    },
+    [nextPaneId, recordActivation, updateLayout],
+  );
+
+  const closePane = useCallback(
+    async (paneId: PaneId) => {
+      const current = layoutRef.current;
+      const pane = current.panes[paneId];
+      if (!pane || busyRef.current || Object.keys(current.panes).length <= 1) return;
+      const docIds = Array.from(
+        new Set(pane.tabIds.map((tabId) => current.tabs[tabId]?.docId).filter((id): id is string => Boolean(id))),
+      );
+      // Ask for every dirty tab in this pane before closing anything, so a
+      // cancel never leaves the pane partially closed.
+      for (const docId of docIds) {
+        const session = sessionsRef.current[docId];
+        if (session && isDirtySession(session)) {
+          const discard = await askDiscard(session.document.title);
+          if (!discard) return;
+        }
+      }
+      if (!begin()) return;
+      try {
+        for (const docId of docIds) {
+          try {
+            await fileService.closeDocument(docId);
+          } catch (error) {
+            if (toAppError(error).code !== "DOCUMENT_NOT_FOUND") throw error;
+          }
+        }
+        if (docIds.length > 0) removeSessions(docIds, false);
+        updateLayout((state) => removePane(state, paneId));
+      } catch (error) {
+        reportError(error);
+      } finally {
+        end();
+      }
+    },
+    [askDiscard, begin, end, removeSessions, reportError, updateLayout],
+  );
+
+  const setTabLanguage = useCallback(
+    (tabId: string, languageOverride: LanguageId | null) => {
+      if (!layoutRef.current.tabs[tabId]) return;
+      updateLayout((state) => setTabLanguageOverride(state, tabId, languageOverride));
+    },
+    [updateLayout],
+  );
+
+  const formatActive = useCallback(async (): Promise<FormatApplyResult | null> => {
+    const session = getActiveSession();
+    const tab = getActiveTab();
+    if (!session || !tab || busyRef.current) return null;
+    if (session.document.readOnly) {
+      reportError(userError("ACCESS_DENIED"));
+      return null;
+    }
+    const languageId = resolveLanguageId(session.document.title, tab.languageOverride);
+    if (!canFormatLanguage(languageId)) return null;
+    if (!begin()) return null;
+    const originalText = session.text;
+    try {
+      const result = await formatDocument({
+        docId: session.document.docId,
+        text: originalText,
+        languageId,
+      });
+      const current = sessionsRef.current[session.document.docId];
+      const activeTab = getActiveTab();
+      if (!current || current.text !== originalText || activeTab?.id !== tab.id) {
+        toast.warning(t("documents.formatStale"));
+        return null;
+      }
+      toast.success(t("documents.toast.formatted", { formatter: result.formatter }));
+      return { tabId: tab.id, docId: session.document.docId, text: result.text };
     } catch (error) {
       reportError(error);
+      return null;
     } finally {
       end();
     }
-  }, [askDiscard, begin, end, getActiveSession, removeSessions, reportError]);
+  }, [begin, end, getActiveSession, getActiveTab, reportError, t, toast]);
 
-  const setText = useCallback(
-    (next: string) => {
-      const docId = activeIdRef.current;
-      if (!docId) return;
+  const setTextForDocument = useCallback(
+    (docId: string, next: string) => {
       const current = sessionsRef.current[docId];
       if (!current || current.text === next) return;
       const updated: DocumentSession = { ...current, text: next };
       syncSessions({ ...sessionsRef.current, [docId]: updated });
     },
     [syncSessions],
+  );
+
+  const setText = useCallback(
+    (next: string) => {
+      const docId = getActiveTab()?.docId;
+      if (!docId) return;
+      setTextForDocument(docId, next);
+    },
+    [getActiveTab, setTextForDocument],
   );
 
   const noteWorkspaceRenamed = useCallback(
@@ -616,11 +891,13 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
   );
 
   const confirmWorkspaceClose = useCallback(async (): Promise<boolean> => {
-    const dirty = Object.values(sessionsRef.current).find(
+    const dirty = Object.values(sessionsRef.current).filter(
       (session) => session.document.kind === "workspace" && isDirtySession(session),
     );
-    if (!dirty) return true;
-    return askDiscard(dirty.document.title);
+    for (const session of dirty) {
+      if (!(await askDiscard(session.document.title))) return false;
+    }
+    return true;
   }, [askDiscard]);
 
   const noteWorkspaceClosed = useCallback(() => {
@@ -650,7 +927,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       void fileService
         .checkDocumentStamp(docId)
         .then((status) => {
-          if (activeIdRef.current !== docId) return;
+          if (getActiveTab()?.docId !== docId) return;
           const previous = stampStatusRef.current;
           stampStatusRef.current = status;
           if (status !== "unchanged" && previous !== status) {
@@ -663,13 +940,27 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [getActiveSession, t, toast]);
+  }, [getActiveSession, getActiveTab, t, toast]);
 
-  const activeSession = activeId ? sessions[activeId] ?? null : null;
+  const activeTab = activeTabOfPane(layout, layout.activePaneId);
+  const activeSession = activeTab ? sessions[activeTab.docId] ?? null : null;
   const document = activeSession?.document ?? null;
   const text = activeSession?.text ?? "";
   const dirty = activeSession ? isDirtySession(activeSession) : false;
   const revision = activeSession?.revision ?? 0;
+
+  const documentStates = useMemo<Record<string, DocumentViewState>>(() => {
+    const result: Record<string, DocumentViewState> = {};
+    for (const [docId, session] of Object.entries(sessions)) {
+      result[docId] = {
+        document: session.document,
+        text: session.text,
+        dirty: isDirtySession(session),
+        revision: session.revision,
+      };
+    }
+    return result;
+  }, [sessions]);
 
   const value = useMemo<DocumentsContextValue>(
     () => ({
@@ -679,6 +970,17 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       busy,
       revision,
       setText,
+      layout,
+      documentStates,
+      setTextForDocument,
+      activatePane,
+      activateTab,
+      closeTab,
+      moveTab,
+      splitActive,
+      closePane,
+      setTabLanguage,
+      formatActive,
       openWorkspaceFile,
       openExternalFile,
       newUntitled,
@@ -694,11 +996,19 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       noteWorkspaceReplaced,
     }),
     [
+      activatePane,
+      activateTab,
       busy,
       close,
+      closePane,
+      closeTab,
       confirmWorkspaceClose,
       dirty,
       document,
+      documentStates,
+      formatActive,
+      layout,
+      moveTab,
       newUntitled,
       noteWorkspaceClosed,
       noteWorkspaceDeleted,
@@ -711,7 +1021,10 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       revision,
       save,
       saveAs,
+      setTabLanguage,
       setText,
+      setTextForDocument,
+      splitActive,
       text,
     ],
   );

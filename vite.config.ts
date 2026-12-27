@@ -18,5 +18,8 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    // CodeMirror/jsdom and lazy language loaders need more than the 5s default
+    // on loaded CI/Windows machines; individual tests still fail fast on errors.
+    testTimeout: 30_000,
   },
 });

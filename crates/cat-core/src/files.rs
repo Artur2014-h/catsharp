@@ -796,6 +796,32 @@ impl FileService {
         Ok(entry.title.clone())
     }
 
+    /// Validates that `doc_id` belongs to the backend document registry.
+    pub fn ensure_document_exists(&self, doc_id: &str) -> Result<(), AppError> {
+        let inner = self.lock()?;
+        if inner.documents.contains_key(doc_id) {
+            Ok(())
+        } else {
+            Err(document_not_found())
+        }
+    }
+
+    /// Resolves the rustfmt edition for a document from the trusted registry:
+    /// nearest ancestor `Cargo.toml` inside the workspace, with
+    /// `edition.workspace = true` delegated to the root manifest; default 2024.
+    /// External and untitled documents have no workspace context and use 2024.
+    pub fn rust_edition_for_document(&self, doc_id: &str) -> Result<&'static str, AppError> {
+        let inner = self.lock()?;
+        let entry = inner.documents.get(doc_id).ok_or_else(document_not_found)?;
+        match &entry.location {
+            Location::Workspace { rel } => {
+                let ws = inner.workspace()?;
+                Ok(detect_workspace_rust_edition(ws, rel))
+            }
+            Location::External { .. } | Location::Untitled => Ok(DEFAULT_RUST_EDITION),
+        }
+    }
+
     pub fn check_stamp(&self, doc_id: &str) -> Result<StampStatus, AppError> {
         let inner = self.lock()?;
         let entry = inner.documents.get(doc_id).ok_or_else(document_not_found)?;
@@ -937,6 +963,135 @@ fn file_stat(info: &WinEntryInfo, binary: Option<bool>) -> FileStat {
 
 fn document_not_found() -> AppError {
     AppError::user(ErrorCode::DocumentNotFound)
+}
+
+const DEFAULT_RUST_EDITION: &str = "2024";
+
+fn valid_rust_edition(value: &str) -> Option<&'static str> {
+    match value {
+        "2015" => Some("2015"),
+        "2018" => Some("2018"),
+        "2021" => Some("2021"),
+        "2024" => Some("2024"),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Default)]
+struct CargoEditionInfo {
+    package_edition: Option<&'static str>,
+    inherit_workspace: bool,
+    workspace_edition: Option<&'static str>,
+}
+
+fn toml_string_value(raw: &str) -> Option<String> {
+    let value = raw.trim();
+    if let Some(rest) = value.strip_prefix('"') {
+        return rest.find('"').map(|end| rest[..end].to_owned());
+    }
+    value
+        .split_whitespace()
+        .next()
+        .map(|token| token.trim_matches('"').to_owned())
+}
+
+fn parse_cargo_edition(text: &str) -> CargoEditionInfo {
+    let mut info = CargoEditionInfo::default();
+    let mut section = "";
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line[1..line.len() - 1].trim();
+            continue;
+        }
+        let Some((key, raw_value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let raw_value = raw_value.trim();
+        match section {
+            "package" => {
+                if key == "edition" {
+                    if raw_value.starts_with('{') {
+                        let inline = raw_value.to_ascii_lowercase();
+                        if inline.contains("workspace") && inline.contains("true") {
+                            info.inherit_workspace = true;
+                        }
+                    } else if let Some(value) = toml_string_value(raw_value) {
+                        info.package_edition = valid_rust_edition(&value);
+                    }
+                } else if key == "edition.workspace" {
+                    let value = toml_string_value(raw_value).unwrap_or_default();
+                    if value == "true" {
+                        info.inherit_workspace = true;
+                    }
+                }
+            }
+            "workspace.package" if key == "edition" => {
+                if let Some(value) = toml_string_value(raw_value) {
+                    info.workspace_edition = valid_rust_edition(&value);
+                }
+            }
+            _ => {}
+        }
+    }
+    info
+}
+
+fn read_workspace_manifest_edition(ws: &Workspace, rel: &RelPath) -> Option<CargoEditionInfo> {
+    let text = winfs::read_text(&ws.root, rel).ok()?.text;
+    Some(parse_cargo_edition(&text))
+}
+
+fn detect_workspace_rust_edition(ws: &Workspace, rel: &RelPath) -> &'static str {
+    let Ok(manifest_leaf) = LeafName::parse("Cargo.toml") else {
+        return DEFAULT_RUST_EDITION;
+    };
+    let root_manifest_rel = RelPath::root().join_leaf(&manifest_leaf);
+    let root_info = read_workspace_manifest_edition(ws, &root_manifest_rel);
+
+    let mut current_dir = rel.parent_and_leaf().map(|(parent, _)| parent);
+    while let Some(dir) = current_dir {
+        let manifest_rel = if dir.is_root() {
+            root_manifest_rel.clone()
+        } else {
+            dir.join_leaf(&manifest_leaf)
+        };
+        let info = if manifest_rel == root_manifest_rel {
+            root_info.clone()
+        } else {
+            read_workspace_manifest_edition(ws, &manifest_rel)
+        };
+        if let Some(info) = info {
+            if let Some(edition) = info.package_edition {
+                return edition;
+            }
+            if info.inherit_workspace {
+                return root_info
+                    .as_ref()
+                    .and_then(|root| root.workspace_edition.or(root.package_edition))
+                    .unwrap_or(DEFAULT_RUST_EDITION);
+            }
+            if dir.is_root() {
+                return info
+                    .workspace_edition
+                    .or(info.package_edition)
+                    .unwrap_or(DEFAULT_RUST_EDITION);
+            }
+        }
+        if dir.is_root() {
+            break;
+        }
+        current_dir = Some(
+            dir.parent_and_leaf()
+                .map(|(parent, _)| parent)
+                .unwrap_or_else(RelPath::root),
+        );
+    }
+
+    root_info
+        .and_then(|info| info.workspace_edition.or(info.package_edition))
+        .unwrap_or(DEFAULT_RUST_EDITION)
 }
 
 fn ci_eq(a: &RelPath, b: &RelPath) -> bool {
@@ -1868,5 +2023,90 @@ mod tests {
         let (text, _, eol) = crate::winfs::decode_text(b"a\r\nb\rc\n").unwrap();
         assert_eq!(text, "a\nb\nc\n");
         assert_eq!(eol, LineEnding::Crlf);
+    }
+
+    #[test]
+    fn rust_edition_is_resolved_from_workspace_manifests_via_doc_registry() {
+        let direct = parse_cargo_edition("[package]\nname = \"x\"\nedition = \"2018\"\n");
+        assert_eq!(direct.package_edition, Some("2018"));
+        assert!(!direct.inherit_workspace);
+
+        let inherit = parse_cargo_edition("[package]\nedition.workspace = true\n");
+        assert!(inherit.inherit_workspace);
+        let inline = parse_cargo_edition("[package]\nedition = { workspace = true }\n");
+        assert!(inline.inherit_workspace);
+        let workspace =
+            parse_cargo_edition("[workspace.package]\nversion = \"1\"\nedition = \"2021\"\n");
+        assert_eq!(workspace.workspace_edition, Some("2021"));
+        let future = parse_cargo_edition("[package]\nedition = \"2027\"\n");
+        assert_eq!(future.package_edition, None);
+
+        let dir = TempDir::new("edition-ws");
+        write(
+            &dir.path().join("Cargo.toml"),
+            b"[workspace]\nmembers = [\"tools/app\"]\n\n[workspace.package]\nedition = \"2021\"\n",
+        );
+        write(&dir.path().join("root.rs"), b"fn main() {}\n");
+        write(
+            &dir.path().join("tools").join("app").join("Cargo.toml"),
+            b"[package]\nname = \"app\"\nedition.workspace = true\n",
+        );
+        write(
+            &dir.path()
+                .join("tools")
+                .join("app")
+                .join("src")
+                .join("main.rs"),
+            b"fn main() {}\n",
+        );
+        write(
+            &dir.path().join("legacy").join("Cargo.toml"),
+            b"[package]\nname = \"legacy\"\nedition = \"2015\"\n",
+        );
+        write(
+            &dir.path().join("legacy").join("src").join("lib.rs"),
+            b"pub fn x() {}\n",
+        );
+
+        let service = FileService::new();
+        open_ws(&service, &dir);
+        let root = service
+            .open_workspace_document("root.rs")
+            .expect("root rust doc");
+        assert_eq!(
+            service.rust_edition_for_document(&root.doc_id).unwrap(),
+            "2021"
+        );
+        let app = service
+            .open_workspace_document("tools/app/src/main.rs")
+            .expect("app rust doc");
+        assert_eq!(
+            service.rust_edition_for_document(&app.doc_id).unwrap(),
+            "2021"
+        );
+        let legacy = service
+            .open_workspace_document("legacy/src/lib.rs")
+            .expect("legacy rust doc");
+        assert_eq!(
+            service.rust_edition_for_document(&legacy.doc_id).unwrap(),
+            "2015"
+        );
+        let untitled = service.create_untitled().expect("untitled");
+        assert_eq!(
+            service.rust_edition_for_document(&untitled.doc_id).unwrap(),
+            "2024"
+        );
+        assert_eq!(
+            service
+                .rust_edition_for_document("missing")
+                .unwrap_err()
+                .code,
+            ErrorCode::DocumentNotFound
+        );
+        service.ensure_document_exists(&root.doc_id).unwrap();
+        assert_eq!(
+            service.ensure_document_exists("missing").unwrap_err().code,
+            ErrorCode::DocumentNotFound
+        );
     }
 }

@@ -34,6 +34,7 @@ type SettingsContextValue = {
   loadError: ReturnType<typeof toAppError> | null;
   setTheme: (theme: ThemePreference) => Promise<SettingsUpdateResult>;
   setLanguage: (language: LanguagePreference) => Promise<SettingsUpdateResult>;
+  setTabsVertical: (vertical: boolean) => Promise<SettingsUpdateResult>;
 };
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -101,6 +102,20 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     [persist],
   );
 
+  const applyTabs = useCallback(
+    (patch: Partial<Settings["tabs"]>): Promise<SettingsUpdateResult> => {
+      const current = settingsRef.current;
+      const next: Settings = {
+        ...current,
+        tabs: { ...current.tabs, ...patch },
+      };
+      settingsRef.current = next;
+      setSettingsState(next);
+      return persist(next);
+    },
+    [persist],
+  );
+
   const setTheme = useCallback(
     (theme: ThemePreference) => applyInterface({ theme }),
     [applyInterface],
@@ -109,10 +124,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     (language: LanguagePreference) => applyInterface({ language }),
     [applyInterface],
   );
+  const setTabsVertical = useCallback(
+    (vertical: boolean) => applyTabs({ vertical }),
+    [applyTabs],
+  );
 
   const value = useMemo<SettingsContextValue>(
-    () => ({ settings, loaded, loadError, setTheme, setLanguage }),
-    [loadError, loaded, setLanguage, setTheme, settings],
+    () => ({ settings, loaded, loadError, setTheme, setLanguage, setTabsVertical }),
+    [loadError, loaded, setLanguage, setTabsVertical, setTheme, settings],
   );
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;

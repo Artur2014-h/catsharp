@@ -67,6 +67,14 @@ export const commands = {
 	documentCheckStamp: (docId: string, options?: InvokeOptions) => __TAURI_INVOKE<StampStatus>("document_check_stamp", { docId }, options),
 	documentClose: (docId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("document_close", { docId }, options),
 	grantReadText: (grantId: string, options?: InvokeOptions) => __TAURI_INVOKE<TextBlob>("grant_read_text", { grantId }, options),
+	/**
+	 * Formats document text with the allowlisted external tool for `languageId`.
+	 * 
+	 * The document ID is validated against the backend registry; for Rust the
+	 * edition is derived from workspace manifests by the backend, never supplied
+	 * by the renderer. The command never writes the user's file or project config.
+	 */
+	formatDocument: (req: FormatRequest, options?: InvokeOptions) => __TAURI_INVOKE<FormatResult>("format_document", { req }, options),
 };
 
 /** Built-in Tauri events */
@@ -187,7 +195,7 @@ export type EditorSettings = {
  *  TypeScript bindings. The catalogue grows together with the modules; the
  *  Stage 2 subset covers persistence, settings and window state.
  */
-export type ErrorCode = "INTERNAL" | "INVALID_ARGUMENT" | "DB_ERROR" | "DB_SCHEMA_UNSUPPORTED" | "DB_CORRUPT" | "SETTINGS_INVALID" | "SETTINGS_SCHEMA_UNSUPPORTED" | "SETTINGS_IO" | "NO_WORKSPACE" | "DIALOG_FAILED" | "FILE_IDENTITY_CHANGED" | "INVALID_PATH" | "INVALID_NAME" | "PATH_OUTSIDE_SCOPE" | "NOT_FOUND" | "ALREADY_EXISTS" | "IS_DIRECTORY" | "NOT_A_DIRECTORY" | "REPARSE_POINT_UNSUPPORTED" | "FILE_TOO_LARGE" | "BINARY_FILE" | "UNSUPPORTED_ENCODING" | "DOCUMENT_CHANGED_ON_DISK" | "DOCUMENT_LOCKED" | "ACCESS_DENIED" | "FS_IO" | "TRASH_FAILED" | "CROSS_VOLUME_UNSUPPORTED" | "DOCUMENT_NOT_FOUND" | "GRANT_NOT_FOUND" | "GRANT_CONSUMED" | "DOCUMENT_IO";
+export type ErrorCode = "INTERNAL" | "INVALID_ARGUMENT" | "DB_ERROR" | "DB_SCHEMA_UNSUPPORTED" | "DB_CORRUPT" | "SETTINGS_INVALID" | "SETTINGS_SCHEMA_UNSUPPORTED" | "SETTINGS_IO" | "NO_WORKSPACE" | "DIALOG_FAILED" | "FILE_IDENTITY_CHANGED" | "INVALID_PATH" | "INVALID_NAME" | "PATH_OUTSIDE_SCOPE" | "NOT_FOUND" | "ALREADY_EXISTS" | "IS_DIRECTORY" | "NOT_A_DIRECTORY" | "REPARSE_POINT_UNSUPPORTED" | "FILE_TOO_LARGE" | "BINARY_FILE" | "UNSUPPORTED_ENCODING" | "DOCUMENT_CHANGED_ON_DISK" | "DOCUMENT_LOCKED" | "ACCESS_DENIED" | "FS_IO" | "TRASH_FAILED" | "CROSS_VOLUME_UNSUPPORTED" | "DOCUMENT_NOT_FOUND" | "GRANT_NOT_FOUND" | "GRANT_CONSUMED" | "DOCUMENT_IO" | "FORMATTER_NOT_FOUND" | "FORMATTER_FAILED" | "FORMATTER_TIMEOUT" | "FORMATTER_CANCELLED" | "FORMATTER_OUTPUT_TOO_LARGE" | "FORMATTER_OUTPUT_INVALID" | "PROCESS_SPAWN_FAILED" | "PROCESS_OUTPUT_LIMIT" | "PROCESS_TIMEOUT" | "PROCESS_CANCELLED";
 
 /**  Who is responsible for the failure and how the UI should present it. */
 export type ErrorKind = 
@@ -224,6 +232,17 @@ export type FileStat_Serialize = {
 	isDirectory: boolean,
 	isReparse: boolean,
 	binary: boolean | null,
+};
+
+export type FormatRequest = {
+	docId: string,
+	text: string,
+	languageId: string,
+};
+
+export type FormatResult = {
+	text: string,
+	formatter: string,
 };
 
 export type FsEntry = {

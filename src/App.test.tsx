@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   saveDocumentAs: vi.fn(),
   checkDocumentStamp: vi.fn(),
   closeDocument: vi.fn(),
+  formatDocument: vi.fn(),
 }));
 
 vi.mock("./services/settings", () => ({
@@ -53,6 +54,10 @@ vi.mock("./services/window", () => ({
   onCloseRequested: mocks.onCloseRequested,
   acknowledgeClose: mocks.acknowledgeClose,
 }));
+vi.mock("./services/editor", () => ({
+  formatDocument: mocks.formatDocument,
+}));
+
 vi.mock("./services/files", () => ({
   pickWorkspace: mocks.pickWorkspace,
   closeWorkspace: mocks.closeWorkspace,
@@ -79,7 +84,7 @@ vi.mock("./services/files", () => ({
 
 const appInfoFixture: AppInfo = {
   name: "cat#",
-  version: "0.3.3",
+  version: "0.4.0",
   identifier: "com.catsharp.desktop",
   settingsSchemaVersion: 1,
   dbSchemaVersion: 1,
@@ -184,6 +189,10 @@ function openViewMenu() {
   fireEvent.click(screen.getByRole("menuitem", { name: "View" }));
 }
 
+function openEditMenu() {
+  fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+}
+
 function openFileMenu() {
   fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
 }
@@ -193,9 +202,19 @@ function clickFileAction(name: string) {
   fireEvent.click(screen.getByRole("menuitem", { name }));
 }
 
+function clickEditAction(name: string) {
+  openEditMenu();
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+}
+
 function clickViewToggle(name: string) {
   openViewMenu();
   fireEvent.click(screen.getByRole("menuitemcheckbox", { name }));
+}
+
+function clickViewAction(name: string) {
+  openViewMenu();
+  fireEvent.click(screen.getByRole("menuitem", { name }));
 }
 
 async function expectFileActionState(name: string, disabled: boolean) {
@@ -238,6 +257,40 @@ async function openNotesFromExplorer() {
   await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("hello"));
 }
 
+async function openWorkspaceFiles(files: Array<{ name: string; text: string }>) {
+  const byName = new Map(files.map((file) => [file.name, file]));
+  mocks.pickWorkspace.mockResolvedValueOnce({ rootPath: "C:\\work\\demo" });
+  mocks.listWorkspace.mockResolvedValueOnce({
+    entries: files.map((file) => ({ name: file.name, relPath: file.name, kind: "file" })),
+  });
+  mocks.statWorkspace.mockImplementation(async (relPath: string) => {
+    const file = byName.get(relPath);
+    if (!file) throw { code: "NOT_FOUND", kind: "user", params: {} };
+    return {
+      size: file.text.length,
+      isDirectory: false,
+      isReparse: false,
+      binary: false,
+    };
+  });
+  mocks.openWorkspaceDocument.mockImplementation(async (relPath: string) => {
+    const file = byName.get(relPath);
+    if (!file) throw { code: "NOT_FOUND", kind: "user", params: {} };
+    return {
+      ...notesFixture,
+      docId: `doc-${file.name}`,
+      title: file.name,
+      displayPath: file.name,
+      text: file.text,
+      stamp: { ...stampFixture, size: file.text.length },
+    };
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Open Folder…" }));
+  for (const file of files) {
+    await screen.findByRole("treeitem", { name: file.name });
+  }
+}
+
 const secondFixture: LoadedDocument_Serialize = {
   docId: "doc-second",
   title: "second.txt",
@@ -262,7 +315,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Editor" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
     expect(document.querySelector(".cm-editor")).toBeTruthy();
-    expect(await screen.findByText("Version v0.3.3")).toBeTruthy();
+    expect(await screen.findByText("Version v0.4.0")).toBeTruthy();
 
     // Panel visibility is controlled from the View menu only.
     clickViewToggle("Terminal");
@@ -317,7 +370,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Редактор" })).toBeTruthy();
     expect(screen.getByText("Папка не открыта")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Открыть папку…" })).toBeTruthy();
-    expect(await screen.findByText("Версия v0.3.3")).toBeTruthy();
+    expect(await screen.findByText("Версия v0.4.0")).toBeTruthy();
     expect(document.documentElement.lang).toBe("ru");
 
     const saved = mocks.saveSettings.mock.calls[0]?.[0] as Settings;
@@ -328,7 +381,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "О программе cat#" }));
     const dialog = screen.getByRole("dialog", { name: "О программе cat#" });
     expect(dialog.textContent).toContain("Лёгкий текстовый редактор с возможностями минималистичной IDE.");
-    expect(dialog.textContent).toContain("Версия v0.3.3");
+    expect(dialog.textContent).toContain("Версия v0.4.0");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Switch back to English and verify menus/status flip back.
@@ -339,7 +392,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "English" }));
     expect(await screen.findByRole("heading", { name: "Explorer" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
-    expect(await screen.findByText("Version v0.3.3")).toBeTruthy();
+    expect(await screen.findByText("Version v0.4.0")).toBeTruthy();
     expect(document.documentElement.lang).toBe("en");
 
     const secondSave = mocks.saveSettings.mock.calls[1]?.[0] as Settings;
@@ -357,7 +410,7 @@ describe("App Stage 2 shell", () => {
 
     const dialog = screen.getByRole("dialog", { name: "About cat#" });
     expect(dialog.textContent).toContain("A lightweight text editor with minimalist IDE capabilities.");
-    expect(dialog.textContent).toContain("Version v0.3.3");
+    expect(dialog.textContent).toContain("Version v0.4.0");
     expect(document.activeElement).toBe(dialog.querySelector("[data-autofocus]"));
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -1079,9 +1132,10 @@ describe("App UI hotfix v0.3.3", () => {
     expect(terminalItem().getAttribute("aria-checked")).toBe("false");
     // Panel toggles and the Theme/Language groups live in the View menu.
     const viewMenu = screen.getByRole("menu", { name: "View" });
-    expect(within(viewMenu).getAllByRole("separator")).toHaveLength(2);
+    expect(within(viewMenu).getAllByRole("separator")).toHaveLength(3);
     expect(within(viewMenu).getByText("Theme")).toBeTruthy();
     expect(within(viewMenu).getByText("Language")).toBeTruthy();
+    expect(within(viewMenu).getByText("Editor panes")).toBeTruthy();
 
     // Toggling closes the menu and really hides the panel and its resizer.
     fireEvent.click(sidebarItem());
@@ -1278,7 +1332,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(aboutLogo?.querySelector("path")?.getAttribute("d")).toBe(logoPath);
     expect(dialog.querySelector("img")).toBeNull();
     expect(within(dialog).getByText("cat#")).toBeTruthy();
-    expect(dialog.textContent).toContain("Version v0.3.3");
+    expect(dialog.textContent).toContain("Version v0.4.0");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Both instances inherit the accent color through currentColor, so they
@@ -1300,7 +1354,7 @@ describe("App UI hotfix v0.3.3", () => {
       "About cat#",
     ]);
     expect(within(helpMenu).getAllByRole("separator")).toHaveLength(1);
-    const versionInfo = within(helpMenu).getByText("Version v0.3.3");
+    const versionInfo = within(helpMenu).getByText("Version v0.4.0");
     expect(versionInfo.closest("button")).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
 
@@ -1313,7 +1367,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(within(ruHelp).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "О программе cat#",
     ]);
-    const ruVersion = within(ruHelp).getByText("Версия v0.3.3");
+    const ruVersion = within(ruHelp).getByText("Версия v0.4.0");
     expect(ruVersion.closest("button")).toBeNull();
   });
 
@@ -1354,5 +1408,337 @@ describe("App UI hotfix v0.3.3", () => {
     fireEvent.mouseEnter(closeButton);
     const closeTooltip = await screen.findByRole("tooltip");
     expect(closeTooltip.textContent).toBe("Close");
+  });
+});
+
+describe("Stage 4 editor documents", () => {
+  it("opens documents as tabs with dirty indicators, independent buffers, undo history and safe closing", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+
+    expect(screen.getByRole("tablist", { name: "Open documents" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Untitled 1" }).getAttribute("aria-selected")).toBe("true");
+
+    await openWorkspaceFiles([
+      { name: "notes.txt", text: "hello\n" },
+      { name: "second.txt", text: "second\n" },
+    ]);
+    fireEvent.click(screen.getByRole("treeitem", { name: "notes.txt" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("notes.txt"));
+    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("hello"));
+    fireEvent.click(screen.getByRole("treeitem", { name: "second.txt" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("second.txt"));
+    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("second"));
+
+    let tabs = screen.getAllByRole("tab");
+    expect(tabs.map((tab) => tab.getAttribute("aria-label"))).toEqual([
+      "Untitled 1",
+      "notes.txt",
+      "second.txt",
+    ]);
+    expect(screen.getByRole("tab", { name: "second.txt" }).getAttribute("aria-selected")).toBe("true");
+
+    // Switch to notes by clicking its tab and type into its independent buffer.
+    fireEvent.click(screen.getByRole("tab", { name: "notes.txt" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("notes.txt"));
+    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("hello"));
+    act(() => {
+      editorView().dispatch({ changes: { from: 0, insert: "note " } });
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /notes\.txt/ }).getAttribute("aria-label")).toBe(
+        "notes.txt — Unsaved changes",
+      ),
+    );
+    expect(document.querySelector(".tab--dirty .tab__dirty")?.textContent).toBe("•");
+    expect(screen.getByTestId("document-title").textContent).toContain("•");
+
+    // Switching tabs preserves both buffers; reopening from Explorer only activates the tab.
+    fireEvent.click(screen.getByRole("tab", { name: "second.txt" }));
+    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("second"));
+    expect(screen.getByTestId("document-title").textContent).not.toContain("•");
+    fireEvent.click(screen.getByRole("tab", { name: /notes\.txt/ }));
+    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("note hello"));
+    fireEvent.click(screen.getByRole("treeitem", { name: "notes.txt" }));
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(mocks.openWorkspaceDocument.mock.calls.filter(([rel]) => rel === "notes.txt")).toHaveLength(1);
+
+    // Undo/redo history belongs to the tab, not the pane.
+    clickEditAction("Undo");
+    await waitFor(() => expect(editorView().state.doc.toString()).toBe("hello\n"));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "notes.txt" }).getAttribute("aria-selected")).toBe("true"));
+    clickEditAction("Redo");
+    await waitFor(() => expect(editorView().state.doc.toString()).toBe("note hello\n"));
+    await waitFor(() => expect(screen.getByRole("tab", { name: /notes\.txt/ }).getAttribute("aria-label")).toContain("Unsaved changes"));
+    clickEditAction("Undo");
+    await waitFor(() => expect(editorView().state.doc.toString()).toBe("hello\n"));
+
+    // Vertical tabs use the existing settings.tabs.vertical field.
+    clickViewToggle("Vertical Tabs");
+    await waitFor(() =>
+      expect(screen.getByRole("tablist", { name: "Open documents" }).className).toContain("tab-bar--vertical"),
+    );
+    const saved = mocks.saveSettings.mock.calls.at(-1)?.[0] as Settings;
+    expect(saved.tabs.vertical).toBe(true);
+    clickViewToggle("Vertical Tabs");
+    await waitFor(() =>
+      expect(screen.getByRole("tablist", { name: "Open documents" }).className).not.toContain("tab-bar--vertical"),
+    );
+
+    // Per-tab close removes only that document and updates the active tab.
+    fireEvent.click(screen.getByRole("button", { name: "Close second.txt" }));
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(2));
+    expect(mocks.closeDocument).toHaveBeenCalledWith("doc-second.txt");
+    expect(screen.getByTestId("document-title").textContent).toBe("notes.txt");
+
+    fireEvent.click(screen.getByRole("button", { name: "Close notes.txt" }));
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(1));
+    expect(mocks.closeDocument).toHaveBeenCalledWith("doc-notes.txt");
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("Untitled 1"));
+  });
+
+  it("reorders tabs by drag-and-drop and switches tabs with the keyboard", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    await openWorkspaceFiles([
+      { name: "notes.txt", text: "hello\n" },
+      { name: "second.txt", text: "second\n" },
+    ]);
+    fireEvent.click(screen.getByRole("treeitem", { name: "notes.txt" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("notes.txt"));
+    fireEvent.click(screen.getByRole("treeitem", { name: "second.txt" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("second.txt"));
+
+    const dragStore: Record<string, string> = {};
+    const dataTransfer = {
+      effectAllowed: "move",
+      dropEffect: "move",
+      setData(type: string, value: string) {
+        dragStore[type] = value;
+      },
+      getData(type: string) {
+        return dragStore[type] ?? "";
+      },
+    } as unknown as DataTransfer;
+    const wrappers = [...document.querySelectorAll(".tab")] as HTMLElement[];
+    expect(wrappers).toHaveLength(3);
+    fireEvent.dragStart(wrappers[2] as HTMLElement, { dataTransfer });
+    fireEvent.dragOver(wrappers[0] as HTMLElement, { dataTransfer });
+    fireEvent.drop(wrappers[0] as HTMLElement, { dataTransfer });
+    await waitFor(() =>
+      expect(screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual([
+        "second.txt",
+        "Untitled 1",
+        "notes.txt",
+      ]),
+    );
+    expect(screen.getByRole("tab", { name: "second.txt" }).getAttribute("aria-selected")).toBe("true");
+
+    // Arrow keys activate the next tab and keep focus in the tablist.
+    const secondTab = screen.getByRole("tab", { name: "second.txt" });
+    secondTab.focus();
+    fireEvent.keyDown(secondTab, { key: "ArrowRight" });
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("Untitled 1"));
+    const untitledTab = screen.getByRole("tab", { name: "Untitled 1" });
+    expect(untitledTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(untitledTab);
+  });
+
+  it("splits into three or more panes, moves the active tab, and closes a dirty pane only after confirmation", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    await openWorkspaceFiles([
+      { name: "notes.txt", text: "hello\n" },
+      { name: "second.txt", text: "second\n" },
+    ]);
+    fireEvent.click(screen.getByRole("treeitem", { name: "notes.txt" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("notes.txt"));
+    fireEvent.click(screen.getByRole("treeitem", { name: "second.txt" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("second.txt"));
+    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("second"));
+
+    // Split Right moves the active tab into a new pane; both panes render editors.
+    clickViewAction("Split Right");
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(2));
+    expect(document.querySelectorAll(".cm-editor")).toHaveLength(2);
+    const activeAfterFirstSplit = document.querySelector('[data-active-pane="true"]') as HTMLElement;
+    expect(within(activeAfterFirstSplit).getByRole("tab", { name: "second.txt" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("document-title").textContent).toBe("second.txt");
+    expect(mocks.openWorkspaceDocument.mock.calls.filter(([rel]) => rel === "second.txt")).toHaveLength(1);
+
+    // Split Down again creates a third pane; the middle pane is empty, the moved tab still exists once.
+    clickViewAction("Split Down");
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(3));
+    expect(document.querySelectorAll(".cm-editor")).toHaveLength(2);
+    expect(screen.getAllByRole("tabpanel")).toHaveLength(2);
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(screen.getAllByRole("tab", { name: "second.txt" })).toHaveLength(1);
+    const activeThird = document.querySelector('[data-active-pane="true"]') as HTMLElement;
+    expect(activeThird.querySelector('[data-testid="document-title"]')?.textContent).toBe("second.txt");
+
+    // Clicking a tab in another pane makes that pane/document active.
+    const firstPane = document.querySelectorAll(".editor-pane")[0] as HTMLElement;
+    fireEvent.click(within(firstPane).getByRole("tab", { name: "Untitled 1" }));
+    await waitFor(() => expect(firstPane.getAttribute("data-active-pane")).toBe("true"));
+    expect(screen.getByTestId("document-title").textContent).toBe("Untitled 1");
+
+    // Make the third pane's buffer dirty; Close Pane asks before discarding and Cancel keeps everything.
+    const thirdPane = document.querySelectorAll(".editor-pane")[2] as HTMLElement;
+    fireEvent.click(within(thirdPane).getByRole("tab", { name: "second.txt" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("second.txt"));
+    await waitFor(() => expect(thirdPane.querySelector(".cm-content")?.textContent).toContain("second"));
+    const thirdView = EditorView.findFromDOM(
+      thirdPane.querySelector(".cm-editor") as HTMLElement,
+    ) as EditorView;
+    act(() => {
+      thirdView.dispatch({ changes: { from: 0, insert: "dirty " } });
+    });
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toContain("•"));
+
+    clickViewAction("Close Pane");
+    let dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
+    expect(dialog.textContent).toContain("second.txt");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelectorAll(".editor-pane")).toHaveLength(3);
+    expect(mocks.closeDocument).not.toHaveBeenCalledWith("doc-second.txt");
+
+    clickViewAction("Close Pane");
+    dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(2));
+    expect(mocks.closeDocument).toHaveBeenCalledWith("doc-second.txt");
+    expect(screen.queryByRole("tab", { name: /second\.txt/ })).toBeNull();
+
+    // The remaining empty secondary pane can be activated and closed; the last
+    // pane (with its tabs) stays and Close Pane becomes disabled.
+    const remainingPanes = [...document.querySelectorAll(".editor-pane")] as HTMLElement[];
+    const emptyPane = remainingPanes.find((pane) => !pane.querySelector('[role="tab"]'));
+    expect(emptyPane).toBeTruthy();
+    fireEvent.mouseDown(emptyPane as HTMLElement);
+    await waitFor(() => expect(emptyPane?.getAttribute("data-active-pane")).toBe("true"));
+    clickViewAction("Close Pane");
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(1));
+    openViewMenu();
+    expect((screen.getByRole("menuitem", { name: "Close Pane" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("tab", { name: "Untitled 1" })).toBeTruthy();
+  });
+
+  it("detects languages, highlights syntax and stores manual overrides per tab", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    await openWorkspaceFiles([
+      { name: "main.rs", text: "fn main() {\n    let value = 42;\n}\n" },
+      { name: "app.cs", text: "public class App { }\n" },
+    ]);
+    fireEvent.click(screen.getByRole("treeitem", { name: "main.rs" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("main.rs"));
+    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("fn main"));
+    await waitFor(
+      () => expect(document.querySelectorAll(".cm-content .cm-line span").length).toBeGreaterThan(1),
+      { timeout: 8000 },
+    );
+
+    const languageSelect = () =>
+      screen.getByRole("combobox", { name: "Document language" }) as HTMLSelectElement;
+    expect(languageSelect().value).toBe("");
+    const options = within(languageSelect()).getAllByRole("option");
+    expect(options).toHaveLength(20);
+    expect(options.map((option) => option.getAttribute("value"))).toEqual(
+      expect.arrayContaining(["", "c", "cpp", "rust", "javascript", "typescript", "plaintext"]),
+    );
+    expect(within(languageSelect()).getByRole("option", { name: "Auto (Rust)" })).toBeTruthy();
+    expect(within(languageSelect()).getByRole("option", { name: "C++" })).toBeTruthy();
+
+    // Manual override is stored on the tab and survives switching to another tab.
+    fireEvent.change(languageSelect(), { target: { value: "cpp" } });
+    expect(languageSelect().value).toBe("cpp");
+    fireEvent.click(screen.getByRole("tab", { name: "Untitled 1" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("Untitled 1"));
+    expect(languageSelect().value).toBe("");
+    expect(within(languageSelect()).getByRole("option", { name: "Auto (Plain Text)" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "main.rs" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("main.rs"));
+    expect(languageSelect().value).toBe("cpp");
+
+    // Another file is detected independently (C# -> C#) with its own auto label.
+    fireEvent.click(screen.getByRole("treeitem", { name: "app.cs" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("app.cs"));
+    expect(languageSelect().value).toBe("");
+    expect(within(languageSelect()).getByRole("option", { name: "Auto (C#)" })).toBeTruthy();
+  });
+
+  it("runs localized in-document find/replace and formats through Edit with undo and safe errors", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    act(() => {
+      editorView().dispatch({ changes: { from: 0, insert: "alpha beta alpha" } });
+    });
+    await waitFor(() => expect(editorView().state.doc.toString()).toBe("alpha beta alpha"));
+
+    clickEditAction("Replace");
+    const searchInput = screen.getByRole("textbox", { name: "Find" });
+    const replaceInput = screen.getByRole("textbox", { name: "Replace" });
+    fireEvent.change(searchInput, { target: { value: "alpha" } });
+    fireEvent.keyUp(searchInput, { key: "a", code: "KeyA" });
+    fireEvent.change(replaceInput, { target: { value: "gamma" } });
+    fireEvent.keyUp(replaceInput, { key: "a", code: "KeyA" });
+    fireEvent.click(screen.getByRole("button", { name: "replace all" }));
+    await waitFor(() => expect(editorView().state.doc.toString()).toBe("gamma beta gamma"));
+    expect(screen.getByRole("button", { name: "replace all" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "close" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "close" }));
+    await waitFor(() => expect(document.querySelector(".cm-search")).toBeNull());
+
+    await openWorkspaceFiles([
+      { name: "main.rs", text: "fn main(){println!(\"ok\");}\n" },
+      { name: "notes.txt", text: "plain text\n" },
+    ]);
+    fireEvent.click(screen.getByRole("treeitem", { name: "main.rs" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("main.rs"));
+    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("fn main"));
+    const original = "fn main(){println!(\"ok\");}\n";
+    const formatted = "fn main() {\n    println!(\"ok\");\n}\n";
+    mocks.formatDocument.mockResolvedValueOnce({ text: formatted, formatter: "rustfmt" });
+
+    clickEditAction("Format Document");
+    await waitFor(() => expect(mocks.formatDocument).toHaveBeenCalledTimes(1));
+    expect(mocks.formatDocument).toHaveBeenCalledWith({
+      docId: "doc-main.rs",
+      text: original,
+      languageId: "rust",
+    });
+    await waitFor(() => expect(editorView().state.doc.toString()).toBe(formatted));
+    expect(await screen.findByText("Formatted with rustfmt")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toContain("•"));
+
+    // Formatting is applied as a normal undoable transaction.
+    clickEditAction("Undo");
+    await waitFor(() => expect(editorView().state.doc.toString()).toBe(original));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).not.toContain("•"));
+
+    // Unsupported language: Format Document is disabled and the buffer is untouched.
+    fireEvent.click(screen.getByRole("treeitem", { name: "notes.txt" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("notes.txt"));
+    openEditMenu();
+    expect((screen.getByRole("menuitem", { name: "Format Document" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    // Formatter failure is localized and never changes the buffer.
+    fireEvent.click(screen.getByRole("tab", { name: "main.rs" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("main.rs"));
+    await waitFor(() => expect(editorView().state.doc.toString()).toBe(original));
+    mocks.formatDocument.mockRejectedValueOnce({
+      code: "FORMATTER_NOT_FOUND",
+      kind: "user",
+      params: { formatter: "rustfmt" },
+    });
+    clickEditAction("Format Document");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "The rustfmt formatter is not installed or could not be found.",
+    );
+    expect(editorView().state.doc.toString()).toBe(original);
   });
 });

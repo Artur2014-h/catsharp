@@ -4,9 +4,9 @@
 
 ## 1. Editor
 
-- **Где:** `src/features/editor`, `crates/cat-core/src/formatters`.
-- **Ответственность:** CodeMirror-контроллер на pane; документы в `EditorState`; split-дерево panes; вкладки; язык/подсветка; автодополнение; поиск/замена в документе; undo/redo; запуск форматирования.
-- **Границы:** файловый ввод-вывод, черновики и сохранение — Documents/Session; форматирование текста — backend.
+- **Где:** `src/features/editor`, `crates/cat-core/src/formatters`, `crates/cat-core/src/process`.
+- **Ответственность:** CodeMirror-контроллер на открытую вкладку; документы в `EditorState`; split-дерево panes; вкладки; язык/подсветка; автодополнение; поиск/замена в документе; undo/redo; запуск форматирования.
+- **Границы:** файловый ввод-вывод, черновики и сохранение — Documents/Session; форматирование текста — backend (`format_document`); персистентность раскладки/вкладок — Stage 5.
 - **Языковой реестр (16 групп Q-07 → 19 внутренних ID):**
 
 | Группа Q-07 | Внутренние ID | Расширения (основные) | Парсер CM6 |
@@ -22,18 +22,21 @@
 | PHP | `php` | `.php` | `@codemirror/lang-php` |
 | SQL | `sql` | `.sql` | `@codemirror/lang-sql` |
 | JSON | `json` | `.json`, `.jsonc` (с оговоркой парсера) | `@codemirror/lang-json` |
-| YAML | `yaml` | `.yaml`, `.yml` | `@codemirror/lang-yaml` или StreamLanguage yaml (проверка в spike) |
+| YAML | `yaml` | `.yaml`, `.yml` | `@codemirror/lang-yaml` |
 | TOML | `toml` | `.toml` | StreamLanguage toml |
 | XML | `xml` | `.xml`, `.xsd`, `.xsl`, `.svg` (как текст) | `@codemirror/lang-xml` |
 | Markdown | `markdown` | `.md`, `.markdown` | `@codemirror/lang-markdown` |
 | Plain Text | `plaintext` | без известного расширения / ручной выбор | без language-пакета |
 
-Неоднозначные `.h` по умолчанию `c`, `.hpp` — `cpp`; ручной выбор языка хранится у вкладки (`languageOverride`) и восстанавливается в сессии. Пакеты грузятся лениво. C не «растворяется» в `cpp`: отдельные ID, отдельные подписи, тест реестра проверяет оба.
+Неоднозначные `.h` по умолчанию `c`, `.hpp` — `cpp`; ручной выбор языка хранится у вкладки (`languageOverride`). Пакеты грузятся лениво. C не «растворяется» в `cpp`: отдельные ID, отдельные подписи, тест реестра проверяет оба.
 
-- **Автодополнение:** `@codemirror/autocomplete`; провайдеры: ключевые слова/стандартные конструкции языка, синтаксический контекст, идентификаторы текущего документа. Без LSP, без межфайлового индекса, без вывода типов. Настройки: `enabled`, `delayMs`; для больших файлов отключается lightweight-профилем.
-- **Undo/redo:** история CodeMirror с `minDepth`, исключающим практический лимит шагов; память не бесконечна — растёт с числом/размером правок. История не восстанавливается из сессии; закрытие вкладки освобождает её.
-- **Форматирование:** см. `formatters` и SECURITY.md. Результат применяется одной транзакцией; недоступный инструмент/ошибка → локализованное уведомление, буфер не меняется.
-- **Ошибки:** `FORMATTER_NOT_FOUND`, `FORMATTER_FAILED`, `FORMATTER_TIMEOUT`, `FORMATTER_CANCELLED`, `FORMATTER_OUTPUT_TOO_LARGE`; документные ошибки приходят из Documents.
+- **Реализация Stage 4 (вкладки/области/контроллер):** `layout.ts` — чистая модель дерева `pane|split(row|column)` без лимита в две области, упорядоченных вкладок и активной вкладки в каждой области; `EditorWorkspace.tsx` — рекурсивный рендер, `tablist`/`tab`/`tabpanel`, drag-reorder, переключение стрелками/Home/End, per-tab закрытие с подтверждением discard, split right/down (активная вкладка переносится в новую область), close pane (последняя область не закрывается); `EditorViewPool.ts` — один `EditorView` на вкладку, скрытые вкладки лишь отсоединяют DOM (история undo/redo и позиция сохраняются), закрытие вкладки освобождает контроллер; при смене revision буфер заменяется, настройки/язык/readOnly переконфигурируются через Compartments. `documents.tsx` хранит сессии и раскладку в памяти, не допускает дубликатов docId/вкладок, сохраняет прежние save/reload/conflict/discard-обработчики для активной вкладки.
+- **Языки/подсветка:** `languages.ts` — 19 ID, определение по расширению и ленивые загрузчики; `editorExtensions.ts` — тема CodeMirror на CSS-токенах, `HighlightStyle` на `--color-syntax-*`, настройки `editor.*` (fontSize, tabSize, insertSpaces, wordWrap, lineNumbers, activeLine, autoIndent, bracketMatching, completion), `history({ minDepth: 100_000 })`, keymap, поиск/замена и локализованные фразы (`searchPhrases.ts`). Документы > 4 МиБ используют lightweight-профиль (без completion и active line).
+- **Автодополнение (Q-09):** `@codemirror/autocomplete` + собственный `createCatCompletionSource` (`completion.ts`): таблицы ключевых слов/стандартных конструкций для всех 19 языков, идентификаторы текущего документа (ограниченный скан, дедупликация, лимит 300 опций) и member-access контекст после `.`/`->`/`::`. Без LSP, межфайлового индекса и вывода типов. Настройки `editor.completion.enabled` и `delayMs` (activateOnTypingDelay); при отключении автодополнение не подключается.
+- **Undo/redo:** история CodeMirror с `minDepth = 100000` (без практического лимита шагов); живёт в контроллере вкладки, переживает переключение/перенос между областями, освобождается при закрытии вкладки; в SQLite не сохраняется.
+- **Поиск/замена в документе:** `@codemirror/search` (`search({ top: true })`, `searchKeymap`, Ctrl+F) и пункты «Правка → Найти/Заменить»; панель и объявления локализованы RU/EN через `EditorState.phrases`.
+- **Форматирование:** `format_document` → `formatters.rs` (rustfmt/black/prettier); результат применяется одной транзакцией CodeMirror (undo-совместимо), при ошибке/недоступном инструменте буфер не меняется и показывается локализованная ошибка; `formatActive` проверяет, что документ не изменился/вкладка остаётся активной, пока шёл вызов.
+- **Ошибки:** `FORMATTER_NOT_FOUND`, `FORMATTER_FAILED`, `FORMATTER_TIMEOUT`, `FORMATTER_CANCELLED`, `FORMATTER_OUTPUT_TOO_LARGE`, `FORMATTER_OUTPUT_INVALID`, `PROCESS_SPAWN_FAILED`, `PROCESS_OUTPUT_LIMIT`, `PROCESS_TIMEOUT`, `PROCESS_CANCELLED`; документные ошибки приходят из Documents.
 
 ## 2. Documents и Files
 
@@ -117,5 +120,6 @@
 
 - **Diagnostics** (`cat-core/diagnostics`): версия, ОС, WebView2, версии схем, integrity БД, git/powershell/cmd/formatters, состояние черновиков/update-конфигурации. Без отправки.
 - **Updates** (`cat-core/updates`): HTTPS manifest, semver, `UpdateCheck`; только открытие URL в браузере.
-- **ProcessRunner** (`cat-core/process`): единая точка запуска `git.exe`, formatters, диагностических `--version`; массив аргументов, Job Object, таймаут/отмена, лимиты вывода.
+- **ProcessRunner** (`crates/cat-core/src/process.rs`): единая точка запуска `git.exe`, formatters, диагностических `--version`; массив `OsString`-аргументов без shell, фиксированный cwd, `CREATE_NO_WINDOW`, stdin/stdout/stderr через потоки, раздельные лимиты вывода, таймаут/отмена, Windows Job Object (`KILL_ON_JOB_CLOSE` + `TerminateJobObject`) для уничтожения всего дерева процессов. Ошибки: `PROCESS_SPAWN_FAILED`, `PROCESS_OUTPUT_LIMIT`, `PROCESS_TIMEOUT`, `PROCESS_CANCELLED`.
+- **Formatters (Stage 4)** (`crates/cat-core/src/formatters.rs`, `src-tauri/src/commands/editor.rs::format_document`): allowlist-профили rustfmt (edition из реестра/`Cargo.toml` workspace, пустой temp-каталог), black (пустой `black.toml`, `--stdin-filename` в temp), prettier (глобальный `node_modules/prettier/bin/prettier.cjs` через `node.exe`, без `.cmd`); только stdin→stdout, вход ≤ 4 МиБ, выход ≤ max(4×вход, вход+1 МиБ) и ≤ 32 МиБ, timeout 15 с, stderr ≤ 64 КиБ; проектные конфиги не читаются, файл пользователя не изменяется. Ошибки: `FORMATTER_*`.
 - **i18n / Toast / Error presentation:** frontend; exhaustive mapping `ErrorCode` → RU/EN ключ (проверяется типами).

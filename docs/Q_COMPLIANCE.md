@@ -55,3 +55,5 @@ LSP; Tree-sitter; система плагинов/plugin API; индексато
 ## Технические решения в рамках свободы Q (не являются новыми функциями)
 
 Два crate'а; handle-based WinFs; opaque ID; журнал черновиков; `Channel` для потоков; `@codemirror/merge`; StreamLanguage вместо Tree-sitter; MSI как Windows Installer; лимиты больших файлов; 19 внутренних ID языков; split-дерево panes; `cat-asset` для локальных растровых изображений Markdown; блокировка внешних изображений CSP.
+
+**Stage 4 (2026-12-27):** реализованы вкладки и произвольное split-дерево panes (без лимита 2 области, drag-reorder, вертикальные вкладки, закрытие с защитой dirty), независимые CodeMirror-контроллеры на вкладку с undo/redo, все 19 языковых ID с ленивой подсветкой, completion без LSP (ключевые слова/идентификаторы/member-access), поиск/замена в документе, внешние форматтеры rustfmt/black/prettier через безопасный ProcessRunner с Job Object и фиксированными профилями. Persist-сессия/черновики (Stage 5), поиск по проекту (Stage 6), diff (Stage 9), Markdown preview (Stage 10) не начинали.

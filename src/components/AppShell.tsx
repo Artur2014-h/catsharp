@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { AppInfo, LanguagePreference, ThemePreference } from "../bindings";
-import { CodeMirrorEditor } from "../features/editor/CodeMirrorEditor";
-import { documentDirectoryHint } from "../features/editor/documentDisplay";
+import { EditorWorkspace, type EditorWorkspaceHandle } from "../features/editor/EditorWorkspace";
+import { activeTabOfPane } from "../features/editor/layout";
+import { canFormatLanguage, resolveLanguageId } from "../features/editor/languages";
 import { FileTree } from "../features/files/FileTree";
 import { useI18n } from "../i18n";
 import { getAppInfo } from "../services/app";
@@ -17,12 +18,13 @@ import { CatLogoIcon } from "./icons";
 
 /** Main application shell: menu, fixed panels, editor area and status bar. */
 export function AppShell() {
-  const { settings, loadError, setTheme, setLanguage } = useSettings();
+  const { settings, loadError, setTheme, setLanguage, setTabsVertical } = useSettings();
   const documents = useDocuments();
-  const { document, dirty } = documents;
+  const { document, layout, busy } = documents;
   const { t } = useI18n();
   const toast = useToast();
   const sidebarPanel = useResizablePanel();
+  const editorWorkspaceRef = useRef<EditorWorkspaceHandle>(null);
 
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [terminalVisible, setTerminalVisible] = useState(false);
@@ -67,6 +69,14 @@ export function AppShell() {
     [setLanguage, t, toast],
   );
 
+  const handleTabsVerticalChange = useCallback(
+    async (vertical: boolean) => {
+      const result = await setTabsVertical(vertical);
+      if (!result.ok) toast.error(t("toast.saveFailed"));
+    },
+    [setTabsVertical, t, toast],
+  );
+
   const toggleSidebar = useCallback(() => setSidebarVisible((visible) => !visible), []);
   const toggleTerminal = useCallback(() => setTerminalVisible((visible) => !visible), []);
   const versionLabel = appInfo ? `v${appInfo.version}` : null;
@@ -75,17 +85,28 @@ export function AppShell() {
   const canSaveAs = document !== null;
   const canReload = document !== null && document.kind !== "untitled";
   const canClose = document !== null;
-  const directoryHint = document ? documentDirectoryHint(document) : null;
+  const canEdit = document !== null && !document.readOnly;
+  const canFind = document !== null;
+  const activeTab = activeTabOfPane(layout, layout.activePaneId);
+  const activeLanguage =
+    document && activeTab
+      ? resolveLanguageId(document.title, activeTab.languageOverride)
+      : "plaintext";
+  const canFormat = canEdit && canFormatLanguage(activeLanguage) && !busy;
+  const canSplit = document !== null;
+  const canClosePane = Object.keys(layout.panes).length > 1;
 
   return (
     <div className="app-shell">
       <MenuBar
         sidebarVisible={sidebarVisible}
         terminalVisible={terminalVisible}
+        tabsVertical={settings.tabs.vertical}
         theme={settings.interface.theme}
         language={settings.interface.language}
         onToggleSidebar={toggleSidebar}
         onToggleTerminal={toggleTerminal}
+        onToggleTabsVertical={() => void handleTabsVerticalChange(!settings.tabs.vertical)}
         onThemeChange={(theme) => void handleThemeChange(theme)}
         onLanguageChange={(language) => void handleLanguageChange(language)}
         onShowAbout={() => setAboutOpen(true)}
@@ -95,10 +116,33 @@ export function AppShell() {
         onSaveAsFile={() => void documents.saveAs()}
         onReloadFile={() => void documents.reload()}
         onCloseFile={() => void documents.close()}
+        onUndo={() => {
+          editorWorkspaceRef.current?.undo();
+        }}
+        onRedo={() => {
+          editorWorkspaceRef.current?.redo();
+        }}
+        onFind={() => {
+          editorWorkspaceRef.current?.find();
+        }}
+        onReplace={() => {
+          editorWorkspaceRef.current?.replace();
+        }}
+        onFormatDocument={() => {
+          void editorWorkspaceRef.current?.format();
+        }}
+        onSplitRight={() => documents.splitActive("row")}
+        onSplitDown={() => documents.splitActive("column")}
+        onClosePane={() => void documents.closePane(layout.activePaneId)}
         canSave={canSave}
         canSaveAs={canSaveAs}
         canReload={canReload}
         canClose={canClose}
+        canEdit={canEdit}
+        canFind={canFind}
+        canFormat={canFormat}
+        canSplit={canSplit}
+        canClosePane={canClosePane}
         version={versionLabel}
       />
 
@@ -131,59 +175,7 @@ export function AppShell() {
         ) : null}
 
         <main className="editor-area">
-          <div className="editor-header">
-            <h2 className="editor-header__title">{t("editor.title")}</h2>
-            {document ? (
-              <div className="editor-document">
-                <span
-                  className="editor-document__title"
-                  data-testid="document-title"
-                  title={document.displayPath}
-                >
-                  {document.title}
-                  {dirty ? (
-                    <span className="editor-dirty" title={t("editor.unsaved")} aria-label={t("editor.unsaved")}>
-                      {" "}
-                      •
-                    </span>
-                  ) : null}
-                </span>
-                {directoryHint ? (
-                  <span
-                    className="editor-document__path"
-                    data-testid="document-path"
-                    title={document.displayPath}
-                  >
-                    {directoryHint}
-                  </span>
-                ) : null}
-                <span className="editor-badge">{t(`editor.encoding.${document.encoding}`)}</span>
-                <span className="editor-badge">{document.eol.toUpperCase()}</span>
-                {document.readOnly ? (
-                  <span className="editor-badge editor-badge--readonly">{t("editor.readOnly")}</span>
-                ) : null}
-              </div>
-            ) : (
-              <span className="editor-header__note">{t("editor.placeholder.hint")}</span>
-            )}
-          </div>
-          <div className="editor-host">
-            {document ? (
-              <CodeMirrorEditor
-                docKey={document.docId}
-                revision={documents.revision}
-                initialText={documents.text}
-                readOnly={document.readOnly}
-                ariaLabel={`${document.title} — ${t("editor.title")}`}
-                onChange={documents.setText}
-              />
-            ) : (
-              <div className="editor-empty">
-                <h3 className="editor-empty__title">{t("editor.placeholder.title")}</h3>
-                <p>{t("editor.placeholder.hint")}</p>
-              </div>
-            )}
-          </div>
+          <EditorWorkspace ref={editorWorkspaceRef} />
         </main>
 
         {terminalVisible ? (

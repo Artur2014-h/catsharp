@@ -2,7 +2,7 @@
 
 ## 1. Расположение и формат
 
-`%LOCALAPPDATA%\com.catsharp.desktop\settings.json` (через `app_local_data_dir()`), UTF-8 без BOM. Единственный владелец — `cat-core/settings`; frontend читает/меняет через `get_settings`/`set_settings`/импорт. На этапе 2 реализована полная схема v1 ниже; UI меняет `interface.theme` и `interface.language`, остальные поля сохраняются и будут использованы последующими этапами.
+`%LOCALAPPDATA%\com.catsharp.desktop\settings.json` (через `app_local_data_dir()`), UTF-8 без BOM. Единственный владелец — `cat-core/settings`; frontend читает/меняет через `get_settings`/`set_settings`/импорт. На этапе 2 реализована полная схема v1 ниже; UI меняет `interface.theme`, `interface.language` и (Stage 4) `tabs.vertical`; остальные поля сохраняются и уже используются редактором Stage 4 (`editor.fontSize/tabSize/insertSpaces/wordWrap/lineNumbers/activeLine/autoIndent/bracketMatching/completion.enabled/delayMs`). Схема настроек v1 не менялась.
 
 Значения по умолчанию ниже — **технические defaults**, если Q явно не устанавливает иное. Q-17 не задаёт значение autosave по умолчанию: временно, до решения пользователя, `autosave.enabled=false` (безопасный режим без неожиданной записи на диск). Это открытый вопрос, а не утверждённое требование.
 

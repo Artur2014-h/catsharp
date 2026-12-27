@@ -2,7 +2,7 @@
 
 ## 1. Общие правила
 
-- Frontend вызывает только `invoke` через `src/services/*`; DTO и имена команд генерируются из Rust (`specta` + `tauri-specta`) в `src/bindings.ts`. `npm run check:bindings` падает при расхождении.
+- Frontend вызывает только `invoke` через `src/services/*`; DTO и имена команд генерируются из Rust (`specta` + `tauri-specta`) в `src/bindings.ts`. `npm run check:bindings` падает при расхождении. Stage 4 добавляет `src/services/editor.ts::formatDocument` (команда `format_document`); остальные команды не менялись.
 - Если генерация несовместима с выбранной версией Tauri (проверка на этапе 1), fallback: ручные типы в `src/services/contracts.ts` + Rust-test snapshot-сериализации каждого DTO и exhaustive-проверка. Дублирование контрактов без такого fallback запрещено.
 - Все команды `async` (тяжёлая работа — `spawn_blocking`/рабочие потоки; синхронные команды Tauri выполняются на main thread и запрещены для I/O). Возврат — `Result<T, AppError>`; ошибки не передаются строками.
 - Имена команд — `snake_case`; аргументы/поля DTO — `camelCase` в TS (specta). Версионирование IPC не требуется: frontend и backend в одном бинарнике; версионируются JSON-схемы, БД и update manifest.
@@ -90,6 +90,12 @@ type AppError = {
 - `cat-asset`: `GET http://cat-asset.localhost/doc/<docId>/<percent-encoded relative path>`; не-GET → 405; ошибки → 404/403/413/500 с теми же security-заголовками. Dev-совместимость: `GET /stage1/pixel.png` возвращает статический 1×1 PNG для `?stage1Probe=1`.
 - Tauri: `tauri-plugin-dialog` инициализируется в Rust, но его команды не входят в `capabilities/main.json`; frontend вызывает только перечисленные выше app-команды. `build.rs` и capability дополнены `allow-*` для всех 21 новых команд.
 
+**Уточнения реализации Stage 4 (`format_document`).**
+- `FormatRequest { docId, text, languageId }` (camelCase в TS, `FormatRequest_Deserialize` в bindings) → `FormatResult { text, formatter }`; command `format_document` добавлена в `AppManifest::commands`, `generate_handler!`, Specta bindings и `allow-format-document` в `capabilities/main.json`.
+- Backend проверяет `docId` по реестру документов (`DOCUMENT_NOT_FOUND` для неизвестного/закрытого) и берёт edition для Rust из ближайшего `Cargo.toml` в workspace (package/workspace.package, `edition.workspace = true` → корневой манифест; иначе `2024`) через handle-relative чтение; renderer не передаёт путь/edition/флаги. Остальные поддерживаемые языки: `python`, `javascript`, `typescript`, `json`, `css`, `html`, `markdown`; неподдерживаемый `languageId` → `INVALID_ARGUMENT`.
+- Вход > 4 МиБ → `INVALID_ARGUMENT`; внешние ошибки: `FORMATTER_NOT_FOUND`, `FORMATTER_FAILED`, `FORMATTER_TIMEOUT`, `FORMATTER_CANCELLED`, `FORMATTER_OUTPUT_TOO_LARGE`, `FORMATTER_OUTPUT_INVALID`; общие ошибки ProcessRunner: `PROCESS_SPAWN_FAILED`, `PROCESS_OUTPUT_LIMIT`, `PROCESS_TIMEOUT`, `PROCESS_CANCELLED`. Процесс запускается только через `ProcessRunner` (Job Object, без shell); запись в пользовательский файл не выполняется — результат применяется frontend одной транзакцией CodeMirror.
+- Frontend-сервис — `src/services/editor.ts::formatDocument`; пункт «Правка → Форматировать документ» доступен только для активной не-readOnly вкладки с поддерживаемым языком; при устаревании буфера/смене вкладки во время вызова результат не применяется (`documents.formatStale`).
+
 ### Session / Drafts
 
 | Команда | Аргументы → возврат |
@@ -139,6 +145,11 @@ type AppError = {
 | `terminal_write(terminalId, dataBase64)` | → `()` |
 | `terminal_resize(terminalId, cols, rows)` | → `()` |
 | `terminal_close(terminalId)` | → `()` |
+
+### Editor / Documents (Stage 4)
+
+- `format_document(req)` — `FormatRequest { docId, text, languageId }` → `FormatResult { text, formatter }`; Rust-профили rustfmt/black/prettier; детали и ошибки — выше и `SECURITY.md` §6.2.
+- Вкладки, области (panes), язык вкладки и активная вкладка — состояние frontend-сессии в памяти (`src/features/editor/layout.ts`, `src/stores/documents.tsx`); отдельные IPC-команды для layout не вводятся (SQLite-сессия/`session_save` — Stage 5). Документы по-прежнему адресуются непрозрачным `docId`; `format_document` использует только `docId` (плюс текст/язык).
 
 ### Settings / Backup / Editor
 

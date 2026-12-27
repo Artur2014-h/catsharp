@@ -1,0 +1,160 @@
+import { completionStatus, startCompletion } from "@codemirror/autocomplete";
+import { describe, expect, it } from "vitest";
+
+import { DEFAULT_SETTINGS } from "../../stores/settings";
+import { EditorViewPool } from "./EditorViewPool";
+
+function host(): HTMLDivElement {
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  return element;
+}
+
+function options(overrides: Partial<Parameters<EditorViewPool["ensureView"]>[0]> = {}) {
+  return {
+    tabId: "tab-1",
+    docId: "doc-1",
+    revision: 1,
+    initialText: "hello",
+    readOnly: false,
+    ariaLabel: "doc-1 — Editor",
+    languageId: "plaintext" as const,
+    fileName: "doc-1.txt",
+    settings: DEFAULT_SETTINGS.editor,
+    uiLanguage: "en" as const,
+    onChange: () => {},
+    ...overrides,
+  };
+}
+
+describe("EditorViewPool", () => {
+  it("keeps independent editors and undo history across detach/attach", () => {
+    const pool = new EditorViewPool();
+    const firstHost = host();
+    const secondHost = host();
+    const texts: Record<string, string> = {};
+    const viewA = pool.ensureView(
+      options({ tabId: "tab-a", docId: "doc-a", initialText: "A", onChange: (text) => (texts.a = text) }),
+    );
+    const viewB = pool.ensureView(
+      options({ tabId: "tab-b", docId: "doc-b", initialText: "B", onChange: (text) => (texts.b = text) }),
+    );
+    pool.attach("tab-a", firstHost);
+    pool.attach("tab-b", secondHost);
+    expect(firstHost.contains(viewA.dom)).toBe(true);
+    expect(secondHost.contains(viewB.dom)).toBe(true);
+
+    viewA.dispatch({ changes: { from: 1, insert: "!" } });
+    expect(texts.a).toBe("A!");
+    expect(viewA.state.doc.toString()).toBe("A!");
+    expect(viewB.state.doc.toString()).toBe("B");
+
+    // Switching away and back keeps the same view and its undo stack.
+    pool.detach("tab-a");
+    expect(viewA.dom.isConnected).toBe(false);
+    pool.attach("tab-a", firstHost);
+    expect(viewA.dom.isConnected).toBe(true);
+    expect(pool.undo("tab-a")).toBe(true);
+    expect(viewA.state.doc.toString()).toBe("A");
+    expect(texts.a).toBe("A");
+    expect(pool.redo("tab-a")).toBe(true);
+    expect(viewA.state.doc.toString()).toBe("A!");
+
+    // Reconfigured settings/language must not drop history either.
+    pool.ensureView(
+      options({
+        tabId: "tab-a",
+        docId: "doc-a",
+        initialText: "ignored-while-same-revision",
+        languageId: "rust",
+        fileName: "main.rs",
+        settings: { ...DEFAULT_SETTINGS.editor, tabSize: 2, wordWrap: true },
+        onChange: (text) => (texts.a = text),
+      }),
+    );
+    expect(pool.getView("tab-a")).toBe(viewA);
+    expect(viewA.state.doc.toString()).toBe("A!");
+    expect(pool.undo("tab-a")).toBe(true);
+    expect(viewA.state.doc.toString()).toBe("A");
+
+    pool.destroyAll();
+    firstHost.remove();
+    secondHost.remove();
+  });
+
+  it("replaces buffer only on a new revision and replaces all text as one undoable transaction", () => {
+    const pool = new EditorViewPool();
+    const element = host();
+    let latest = "";
+    const view = pool.ensureView(options({ onChange: (text) => (latest = text) }));
+    pool.attach("tab-1", element);
+    expect(view.state.doc.toString()).toBe("hello");
+
+    expect(pool.replaceAllText("tab-1", "formatted")).toBe(true);
+    expect(latest).toBe("formatted");
+    expect(view.state.doc.toString()).toBe("formatted");
+    expect(pool.undo("tab-1")).toBe(true);
+    expect(view.state.doc.toString()).toBe("hello");
+
+    pool.ensureView(options({ revision: 2, initialText: "from disk" }));
+    expect(view.state.doc.toString()).toBe("from disk");
+    expect(pool.undo("tab-1")).toBe(false);
+
+    pool.ensureView(options({ revision: 2, readOnly: true }));
+    expect(view.state.readOnly).toBe(true);
+    pool.syncOpenTabs(new Set());
+    expect(pool.has("tab-1")).toBe(false);
+    element.remove();
+  });
+
+  it("wires document/language completion and respects the enabled setting", () => {
+    const pool = new EditorViewPool();
+    const element = host();
+    const changed: string[] = [];
+    const view = pool.ensureView(
+      options({
+        initialText: "const alpha = 1;\nal",
+        fileName: "app.js",
+        languageId: "javascript",
+        onChange: (text) => changed.push(text),
+      }),
+    );
+    pool.attach("tab-1", element);
+    view.focus();
+    expect(startCompletion(view)).toBe(true);
+    expect(completionStatus(view.state)).not.toBeNull();
+    pool.destroyAll();
+
+    const disabledPool = new EditorViewPool();
+    const disabledView = disabledPool.ensureView(
+      options({
+        tabId: "tab-disabled",
+        settings: {
+          ...DEFAULT_SETTINGS.editor,
+          completion: { enabled: false, delayMs: 250 },
+        },
+      }),
+    );
+    disabledView.focus();
+    expect(startCompletion(disabledView)).toBe(false);
+    expect(completionStatus(disabledView.state)).toBeNull();
+    disabledPool.destroyAll();
+    element.remove();
+  });
+
+  it("opens the localized search/replace panel for the requested view", () => {
+    const pool = new EditorViewPool();
+    const element = host();
+    const view = pool.ensureView(
+      options({ initialText: "a b", uiLanguage: "ru" }),
+    );
+    pool.attach("tab-1", element);
+    expect(pool.openSearch("tab-1", false)).toBe(true);
+    expect(view.dom.querySelector(".cm-search")).toBeTruthy();
+    expect(view.dom.querySelector('input[name="search"]')?.getAttribute("aria-label")).toBe("Найти");
+    expect(view.dom.querySelector('input[name="replace"]')?.getAttribute("aria-label")).toBe("Заменить");
+    expect(view.dom.querySelector('button[name="close"]')?.getAttribute("aria-label")).toBe("Закрыть");
+    pool.destroyAll();
+    element.remove();
+  });
+});

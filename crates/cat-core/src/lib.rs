@@ -9,10 +9,15 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod files;
+pub mod formatters;
 pub mod path;
+pub mod process;
 pub mod settings;
 pub mod window_state;
 pub mod winfs;
+
+#[cfg(test)]
+pub(crate) mod test_support;
 
 pub use close::{CloseCoordinator, CloseRequestOutcome};
 pub use config::{

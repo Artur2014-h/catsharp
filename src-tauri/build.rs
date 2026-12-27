@@ -29,6 +29,7 @@ fn main() {
             "document_check_stamp",
             "document_close",
             "grant_read_text",
+            "format_document",
         ]));
 
     if let Err(error) = tauri_build::try_build(attributes) {

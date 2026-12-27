@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  activatePane,
+  activateTab,
+  activeTabOfPane,
+  createInitialLayout,
+  findPaneIdForTab,
+  findTabIdForDocument,
+  insertTab,
+  listPaneIds,
+  moveTab,
+  removePane,
+  removeTab,
+  setTabLanguageOverride,
+  splitPane,
+  type EditorTab,
+} from "./layout";
+
+function tab(id: string, docId = `doc-${id}`): EditorTab {
+  return { id, docId, languageOverride: null };
+}
+
+describe("editor layout model", () => {
+  it("inserts, activates and reorders tabs without duplicating a document", () => {
+    let state = createInitialLayout("pane-1");
+    state = insertTab(state, "pane-1", tab("t1"));
+    state = insertTab(state, "pane-1", tab("t2"));
+    state = insertTab(state, "pane-1", tab("t3"), 1);
+    expect(state.panes["pane-1"]?.tabIds).toEqual(["t1", "t3", "t2"]);
+    expect(state.panes["pane-1"]?.activeTabId).toBe("t3");
+    expect(activeTabOfPane(state, "pane-1")?.docId).toBe("doc-t3");
+    expect(findTabIdForDocument(state, "doc-t2")).toBe("t2");
+    expect(findPaneIdForTab(state, "t2")).toBe("pane-1");
+
+    // Re-inserting an existing tab id only activates it (no duplicate).
+    state = insertTab(state, "pane-1", tab("t1"));
+    expect(state.panes["pane-1"]?.tabIds).toEqual(["t1", "t3", "t2"]);
+    expect(state.panes["pane-1"]?.activeTabId).toBe("t1");
+
+    state = activateTab(state, "pane-1", "t3");
+    expect(activeTabOfPane(state, "pane-1")?.id).toBe("t3");
+  });
+
+  it("splits into nested panes without a two-pane limit", () => {
+    let state = createInitialLayout("pane-1");
+    state = insertTab(state, "pane-1", tab("t1"));
+    state = splitPane(state, "pane-1", "row", "pane-2", "split-1");
+    state = moveTab(state, "t1", "pane-2");
+    expect(state.panes["pane-1"]?.tabIds).toEqual([]);
+    expect(state.panes["pane-2"]?.tabIds).toEqual(["t1"]);
+    expect(state.activePaneId).toBe("pane-2");
+
+    state = insertTab(state, "pane-2", tab("t2"));
+    state = splitPane(state, "pane-2", "column", "pane-3", "split-2");
+    state = moveTab(state, "t2", "pane-3");
+    state = splitPane(state, "pane-3", "row", "pane-4", "split-3");
+    const t4 = tab("t4");
+    state = insertTab(state, "pane-4", t4);
+    expect(listPaneIds(state.tree)).toEqual(["pane-1", "pane-2", "pane-3", "pane-4"]);
+    expect(Object.keys(state.panes)).toHaveLength(4);
+    expect(state.tree.type).toBe("split");
+    if (state.tree.type === "split") expect(state.tree.id).toBe("split-1");
+
+    // Tabs and documents remain unique after moves/splits.
+    const tabIds = Object.values(state.panes).flatMap((pane) => pane.tabIds);
+    expect(new Set(tabIds).size).toBe(tabIds.length);
+    const docIds = Object.values(state.tabs).map((entry) => entry.docId);
+    expect(new Set(docIds).size).toBe(docIds.length);
+
+    // Closing panes collapses the tree one sibling at a time, min one pane.
+    state = removePane(state, "pane-4");
+    expect(listPaneIds(state.tree)).toEqual(["pane-1", "pane-2", "pane-3"]);
+    state = removePane(state, "pane-3");
+    state = removePane(state, "pane-2");
+    expect(listPaneIds(state.tree)).toEqual(["pane-1"]);
+    const unchanged = removePane(state, "pane-1");
+    expect(unchanged).toBe(state);
+  });
+
+  it("reorders tabs inside a pane and moves tabs between panes", () => {
+    let state = createInitialLayout("pane-1");
+    state = insertTab(state, "pane-1", tab("t1"));
+    state = insertTab(state, "pane-1", tab("t2"));
+    state = insertTab(state, "pane-1", tab("t3"));
+    state = moveTab(state, "t1", "pane-1", 2);
+    expect(state.panes["pane-1"]?.tabIds).toEqual(["t2", "t3", "t1"]);
+    expect(state.panes["pane-1"]?.activeTabId).toBe("t1");
+
+    state = splitPane(state, "pane-1", "row", "pane-2", "split-1");
+    state = moveTab(state, "t3", "pane-2", 0);
+    expect(state.panes["pane-1"]?.tabIds).toEqual(["t2", "t1"]);
+    expect(state.panes["pane-2"]?.tabIds).toEqual(["t3"]);
+    expect(state.panes["pane-2"]?.activeTabId).toBe("t3");
+    expect(findPaneIdForTab(state, "t3")).toBe("pane-2");
+
+    // Moving the last tab out leaves the source pane empty until it is closed.
+    state = moveTab(state, "t3", "pane-1", 1);
+    expect(state.panes["pane-2"]?.tabIds).toEqual([]);
+    expect(state.panes["pane-1"]?.tabIds).toEqual(["t2", "t3", "t1"]);
+    const withoutPane2 = removePane(state, "pane-2");
+    expect(withoutPane2.panes["pane-2"]).toBeUndefined();
+    expect(listPaneIds(withoutPane2.tree)).toEqual(["pane-1"]);
+  });
+
+  it("closing the active tab picks its neighbour and closing a pane's last tab collapses it", () => {
+    let state = createInitialLayout("pane-1");
+    state = insertTab(state, "pane-1", tab("t1"));
+    state = insertTab(state, "pane-1", tab("t2"));
+    state = insertTab(state, "pane-1", tab("t3"));
+    state = activateTab(state, "pane-1", "t2");
+
+    const removedMiddle = removeTab(state, "t2");
+    expect(removedMiddle.state.panes["pane-1"]?.tabIds).toEqual(["t1", "t3"]);
+    expect(removedMiddle.state.panes["pane-1"]?.activeTabId).toBe("t3");
+    expect(removedMiddle.state.tabs["t2"]).toBeUndefined();
+
+    state = removedMiddle.state;
+    state = activateTab(state, "pane-1", "t3");
+    const removedLast = removeTab(state, "t3");
+    expect(removedLast.state.panes["pane-1"]?.activeTabId).toBe("t1");
+
+    state = splitPane(removedLast.state, "pane-1", "row", "pane-2", "split-1");
+    state = moveTab(state, "t1", "pane-2");
+    const collapsed = removeTab(state, "t1");
+    expect(collapsed.removedPane).toBe(true);
+    expect(collapsed.state.panes["pane-2"]).toBeUndefined();
+    expect(collapsed.state.panes["pane-1"]).toBeDefined();
+    expect(listPaneIds(collapsed.state.tree)).toEqual(["pane-1"]);
+  });
+
+  it("keeps language overrides per tab and supports pane activation", () => {
+    let state = createInitialLayout("pane-1");
+    state = insertTab(state, "pane-1", tab("t1"));
+    state = splitPane(state, "pane-1", "column", "pane-2", "split-1");
+    state = moveTab(state, "t1", "pane-2");
+    state = insertTab(state, "pane-1", tab("t2"));
+    state = setTabLanguageOverride(state, "t1", "cpp");
+    state = setTabLanguageOverride(state, "t2", "c");
+    expect(state.tabs["t1"]?.languageOverride).toBe("cpp");
+    expect(state.tabs["t2"]?.languageOverride).toBe("c");
+    expect(state.tabs["t1"]?.docId).toBe("doc-t1");
+
+    state = activatePane(state, "pane-2");
+    expect(state.activePaneId).toBe("pane-2");
+    expect(activeTabOfPane(state, "pane-2")?.id).toBe("t1");
+    const cleared = setTabLanguageOverride(state, "t1", null);
+    expect(cleared.tabs["t1"]?.languageOverride).toBeNull();
+  });
+});

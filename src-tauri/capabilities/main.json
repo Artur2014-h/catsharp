@@ -31,6 +31,7 @@
     "allow-document-check-stamp",
     "allow-document-close",
     "allow-grant-read-text",
+    "allow-format-document",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

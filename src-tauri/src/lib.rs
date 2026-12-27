@@ -69,7 +69,8 @@ pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::files::document_save_as,
             commands::files::document_check_stamp,
             commands::files::document_close,
-            commands::files::grant_read_text
+            commands::files::grant_read_text,
+            commands::editor::format_document
         ])
 }
 
@@ -290,7 +291,8 @@ pub fn run() {
             commands::files::document_save_as,
             commands::files::document_check_stamp,
             commands::files::document_close,
-            commands::files::grant_read_text
+            commands::files::grant_read_text,
+            commands::editor::format_document
         ])
         .register_uri_scheme_protocol("cat-asset", |app, request| {
             let state = app.app_handle().state::<AppState>();

@@ -8,10 +8,12 @@ import { CatLogoIcon } from "./icons";
 export type MenuBarProps = {
   sidebarVisible: boolean;
   terminalVisible: boolean;
+  tabsVertical: boolean;
   theme: ThemePreference;
   language: LanguagePreference;
   onToggleSidebar: () => void;
   onToggleTerminal: () => void;
+  onToggleTabsVertical: () => void;
   onThemeChange: (theme: ThemePreference) => void;
   onLanguageChange: (language: LanguagePreference) => void;
   onShowAbout: () => void;
@@ -21,20 +23,34 @@ export type MenuBarProps = {
   onSaveAsFile: () => void;
   onReloadFile: () => void;
   onCloseFile: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onFind: () => void;
+  onReplace: () => void;
+  onFormatDocument: () => void;
+  onSplitRight: () => void;
+  onSplitDown: () => void;
+  onClosePane: () => void;
   canSave: boolean;
   canSaveAs: boolean;
   canReload: boolean;
   canClose: boolean;
+  canEdit: boolean;
+  canFind: boolean;
+  canFormat: boolean;
+  canSplit: boolean;
+  canClosePane: boolean;
   version: string | null;
 };
 
-type MenuId = "file" | "view" | "help";
-const MENU_ORDER: MenuId[] = ["file", "view", "help"];
+type MenuId = "file" | "edit" | "view" | "help";
+const MENU_ORDER: MenuId[] = ["file", "edit", "view", "help"];
 const THEMES: ThemePreference[] = ["system", "light", "dark"];
 const LANGUAGES: LanguagePreference[] = ["system", "ru", "en"];
 
 const MENU_LABEL_KEYS: Record<MenuId, MessageKey> = {
   file: "menu.file",
+  edit: "menu.edit",
   view: "menu.view",
   help: "menu.help",
 };
@@ -73,10 +89,12 @@ export function MenuBar(props: MenuBarProps) {
   const {
     sidebarVisible,
     terminalVisible,
+    tabsVertical,
     theme,
     language,
     onToggleSidebar,
     onToggleTerminal,
+    onToggleTabsVertical,
     onThemeChange,
     onLanguageChange,
     onShowAbout,
@@ -86,10 +104,23 @@ export function MenuBar(props: MenuBarProps) {
     onSaveAsFile,
     onReloadFile,
     onCloseFile,
+    onUndo,
+    onRedo,
+    onFind,
+    onReplace,
+    onFormatDocument,
+    onSplitRight,
+    onSplitDown,
+    onClosePane,
     canSave,
     canSaveAs,
     canReload,
     canClose,
+    canEdit,
+    canFind,
+    canFormat,
+    canSplit,
+    canClosePane,
     version,
   } = props;
   const { t } = useI18n();
@@ -267,6 +298,28 @@ export function MenuBar(props: MenuBarProps) {
             </>
           ) : null}
 
+          {openMenu === "edit" ? (
+            <>
+              <MenuItemButton disabled={!canEdit} onSelect={() => runAndClose(onUndo)}>
+                {t("menu.edit.undo")}
+              </MenuItemButton>
+              <MenuItemButton disabled={!canEdit} onSelect={() => runAndClose(onRedo)}>
+                {t("menu.edit.redo")}
+              </MenuItemButton>
+              <div className="menu__separator" role="separator" />
+              <MenuItemButton disabled={!canFind} onSelect={() => runAndClose(onFind)}>
+                {t("menu.edit.find")}
+              </MenuItemButton>
+              <MenuItemButton disabled={!canEdit} onSelect={() => runAndClose(onReplace)}>
+                {t("menu.edit.replace")}
+              </MenuItemButton>
+              <div className="menu__separator" role="separator" />
+              <MenuItemButton disabled={!canFormat} onSelect={() => runAndClose(onFormatDocument)}>
+                {t("menu.edit.format")}
+              </MenuItemButton>
+            </>
+          ) : null}
+
           {openMenu === "view" ? (
             <>
               <MenuItemButton
@@ -282,6 +335,24 @@ export function MenuBar(props: MenuBarProps) {
                 onSelect={() => runAndClose(onToggleTerminal)}
               >
                 {t("menu.view.terminal")}
+              </MenuItemButton>
+              <MenuItemButton
+                checked={tabsVertical}
+                checkRole="menuitemcheckbox"
+                onSelect={() => runAndClose(onToggleTabsVertical)}
+              >
+                {t("menu.view.verticalTabs")}
+              </MenuItemButton>
+              <div className="menu__separator" role="separator" />
+              <div className="menu__group-label">{t("menu.view.panes")}</div>
+              <MenuItemButton disabled={!canSplit} onSelect={() => runAndClose(onSplitRight)}>
+                {t("menu.view.splitRight")}
+              </MenuItemButton>
+              <MenuItemButton disabled={!canSplit} onSelect={() => runAndClose(onSplitDown)}>
+                {t("menu.view.splitDown")}
+              </MenuItemButton>
+              <MenuItemButton disabled={!canClosePane} onSelect={() => runAndClose(onClosePane)}>
+                {t("menu.view.closePane")}
               </MenuItemButton>
               <div className="menu__separator" role="separator" />
               <div className="menu__group-label">{t("menu.view.theme")}</div>

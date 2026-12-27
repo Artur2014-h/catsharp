@@ -44,6 +44,16 @@ pub enum ErrorCode {
     GrantNotFound,
     GrantConsumed,
     DocumentIo,
+    FormatterNotFound,
+    FormatterFailed,
+    FormatterTimeout,
+    FormatterCancelled,
+    FormatterOutputTooLarge,
+    FormatterOutputInvalid,
+    ProcessSpawnFailed,
+    ProcessOutputLimit,
+    ProcessTimeout,
+    ProcessCancelled,
 }
 
 /// Who is responsible for the failure and how the UI should present it.
