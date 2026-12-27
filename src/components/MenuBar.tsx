@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 
 import type { LanguagePreference, ThemePreference } from "../bindings";
 import { useI18n, type MessageKey } from "../i18n";
+import { useAnchoredPosition } from "./AnchoredPopup";
 
 export type MenuBarProps = {
   sidebarVisible: boolean;
@@ -88,7 +89,17 @@ export function MenuBar(props: MenuBarProps) {
   const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef<HTMLElement | null>(null);
   const buttonRefs = useRef<Partial<Record<MenuId, HTMLButtonElement | null>>>({});
+
+  // The dropdown is positioned relative to the currently open trigger button.
+  anchorRef.current = openMenu ? buttonRefs.current[openMenu] ?? null : null;
+  const dropdownPosition = useAnchoredPosition({
+    open: openMenu !== null,
+    anchorRef,
+    popoverRef: dropdownRef,
+    anchorKey: openMenu,
+  });
 
   const focusTopButton = useCallback((id: MenuId) => {
     buttonRefs.current[id]?.focus();
@@ -206,6 +217,8 @@ export function MenuBar(props: MenuBarProps) {
           role="menu"
           aria-label={t(MENU_LABEL_KEYS[openMenu])}
           ref={dropdownRef}
+          style={dropdownPosition.style}
+          data-placement={dropdownPosition.placement}
           onKeyDown={handleDropdownKeyDown}
         >
           {openMenu === "file" ? (

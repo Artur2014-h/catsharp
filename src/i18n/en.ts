@@ -28,6 +28,7 @@ export const en = {
   "language.en": "English",
 
   "toolbar.aria": "Main toolbar",
+  "toolbar.views.aria": "Panel visibility",
   "toolbar.sidebar.show": "Show sidebar",
   "toolbar.sidebar.hide": "Hide sidebar",
   "toolbar.terminal.show": "Show terminal",
@@ -89,7 +90,7 @@ export const en = {
   "editor.foundationNote": "Plain-text editing (UTF-8/UTF-16). Language support arrives in a later stage.",
   "editor.actions.aria": "Document actions",
   "editor.placeholder.title": "No document open",
-  "editor.placeholder.hint": "Create a new file or open one from the Explorer.",
+  "editor.placeholder.hint": "Create a new file or open one from the toolbar or the File menu.",
   "editor.action.new": "New File",
   "editor.action.open": "Open File…",
   "editor.action.save": "Save",

@@ -29,6 +29,7 @@ export const ru: Record<MessageKey, string> = {
   "language.en": "English",
 
   "toolbar.aria": "Основная панель инструментов",
+  "toolbar.views.aria": "Видимость панелей",
   "toolbar.sidebar.show": "Показать боковую панель",
   "toolbar.sidebar.hide": "Скрыть боковую панель",
   "toolbar.terminal.show": "Показать терминал",
@@ -90,7 +91,7 @@ export const ru: Record<MessageKey, string> = {
   "editor.foundationNote": "Редактирование простого текста (UTF-8/UTF-16). Поддержка языков появится позже.",
   "editor.actions.aria": "Действия с документом",
   "editor.placeholder.title": "Документ не открыт",
-  "editor.placeholder.hint": "Создайте новый файл или откройте его в Проводнике.",
+  "editor.placeholder.hint": "Создайте новый файл или откройте его через верхнюю панель или меню «Файл».",
   "editor.action.new": "Новый файл",
   "editor.action.open": "Открыть файл…",
   "editor.action.save": "Сохранить",

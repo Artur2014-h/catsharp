@@ -119,7 +119,10 @@ export type DocumentsContextValue = {
   noteWorkspaceRenamed: (oldRel: string, newRel: string) => void;
   noteWorkspaceMoved: (oldRel: string, newRel: string) => void;
   noteWorkspaceDeleted: (relPath: string) => void;
+  /** Protects unsaved workspace buffers before closing/switching the workspace. */
+  confirmWorkspaceClose: () => Promise<boolean>;
   noteWorkspaceClosed: () => void;
+  noteWorkspaceReplaced: () => void;
 };
 
 const DocumentsContext = createContext<DocumentsContextValue | null>(null);
@@ -612,6 +615,14 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     [removeSessions, t, toast],
   );
 
+  const confirmWorkspaceClose = useCallback(async (): Promise<boolean> => {
+    const dirty = Object.values(sessionsRef.current).find(
+      (session) => session.document.kind === "workspace" && isDirtySession(session),
+    );
+    if (!dirty) return true;
+    return askDiscard(dirty.document.title);
+  }, [askDiscard]);
+
   const noteWorkspaceClosed = useCallback(() => {
     const ids = Object.values(sessionsRef.current)
       .filter((session) => session.document.kind === "workspace")
@@ -620,6 +631,13 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       toast.info(t("documents.workspaceClosed"));
     }
   }, [removeSessions, t, toast]);
+
+  const noteWorkspaceReplaced = useCallback(() => {
+    const ids = Object.values(sessionsRef.current)
+      .filter((session) => session.document.kind === "workspace")
+      .map((session) => session.document.docId);
+    removeSessions(ids, false);
+  }, [removeSessions]);
 
   // External changes are detected on window focus (no background watcher).
   useEffect(() => {
@@ -671,11 +689,14 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       noteWorkspaceRenamed,
       noteWorkspaceMoved,
       noteWorkspaceDeleted,
+      confirmWorkspaceClose,
       noteWorkspaceClosed,
+      noteWorkspaceReplaced,
     }),
     [
       busy,
       close,
+      confirmWorkspaceClose,
       dirty,
       document,
       newUntitled,
@@ -683,6 +704,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       noteWorkspaceDeleted,
       noteWorkspaceMoved,
       noteWorkspaceRenamed,
+      noteWorkspaceReplaced,
       openExternalFile,
       openWorkspaceFile,
       reload,

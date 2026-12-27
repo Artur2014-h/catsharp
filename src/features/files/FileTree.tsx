@@ -12,12 +12,14 @@ import {
 import type { AppError } from "../../bindings";
 import { IconButton } from "../../components/IconButton";
 import {
+  CloseFolderIcon,
   CopyIcon,
   DeleteIcon,
   MoveIcon,
   NewFileIcon,
   NewFolderIcon,
   OpenFileIcon,
+  OpenFolderIcon,
   RefreshIcon,
   RenameIcon,
 } from "../../components/icons";
@@ -33,7 +35,10 @@ export type FileTreeProps = {
   onEntryRenamed?: (oldRel: string, newRel: string) => void;
   onEntryMoved?: (oldRel: string, newRel: string) => void;
   onEntryDeleted?: (relPath: string) => void;
+  /** Runs before closing/switching the workspace; false cancels the action. */
+  onBeforeWorkspaceClose?: () => boolean | Promise<boolean>;
   onWorkspaceClosed?: () => void;
+  onWorkspaceReplaced?: () => void;
 };
 
 type DirState =
@@ -149,7 +154,9 @@ export function FileTree({
   onEntryRenamed,
   onEntryMoved,
   onEntryDeleted,
+  onBeforeWorkspaceClose,
   onWorkspaceClosed,
+  onWorkspaceReplaced,
 }: FileTreeProps) {
   const { t, formatError: formatAppError } = useI18n();
   const toast = useToast();
@@ -245,10 +252,15 @@ export function FileTree({
 
   const handleOpenFolder = useCallback(async () => {
     if (busy) return;
+    if (workspace && onBeforeWorkspaceClose) {
+      const allowed = await onBeforeWorkspaceClose();
+      if (!allowed) return;
+    }
     setBusy(true);
     try {
       const picked = await fileService.pickWorkspace();
       if (!picked) return;
+      if (workspace) onWorkspaceReplaced?.();
       setWorkspace(picked);
       setChildren({});
       setExpanded(new Set());
@@ -262,10 +274,14 @@ export function FileTree({
     } finally {
       setBusy(false);
     }
-  }, [busy, loadDir, reportError, t, toast]);
+  }, [busy, loadDir, onBeforeWorkspaceClose, onWorkspaceReplaced, reportError, t, toast, workspace]);
 
   const handleCloseFolder = useCallback(async () => {
-    if (busy) return;
+    if (busy || !workspace) return;
+    if (onBeforeWorkspaceClose) {
+      const allowed = await onBeforeWorkspaceClose();
+      if (!allowed) return;
+    }
     setBusy(true);
     let closed = false;
     try {
@@ -284,7 +300,7 @@ export function FileTree({
     setFocusPath(null);
     setModal(null);
     onWorkspaceClosed?.();
-  }, [busy, onWorkspaceClosed, reportError]);
+  }, [busy, onBeforeWorkspaceClose, onWorkspaceClosed, reportError, workspace]);
 
   const refreshAll = useCallback(async () => {
     if (!workspace || busy) return;
@@ -755,83 +771,77 @@ export function FileTree({
           <span className="file-tree__root" title={workspace.rootPath}>
             {rootNameOf(workspace.rootPath)}
           </span>
-          <IconButton
-            label={t("files.refresh")}
-            icon={<RefreshIcon />}
-            onClick={() => void refreshAll()}
-            disabled={busy}
-          />
-          <button
-            type="button"
-            className="file-tree__link"
-            onClick={() => void handleCloseFolder()}
-            disabled={busy}
-          >
-            {t("files.closeFolder")}
-          </button>
         </div>
       ) : null}
 
-      {workspace ? (
-        <div className="file-tree__actions" role="toolbar" aria-label={t("files.actions.aria")}>
-          <IconButton
-            label={t("files.action.newFile")}
-            icon={<NewFileIcon />}
-            disabled={busy}
-            onClick={() => openCreateModal("file")}
-          />
-          <IconButton
-            label={t("files.action.newFolder")}
-            icon={<NewFolderIcon />}
-            disabled={busy}
-            onClick={() => openCreateModal("dir")}
-          />
-          <IconButton
-            label={t("files.action.open")}
-            icon={<OpenFileIcon />}
-            disabled={!selectedEntry || selectedEntry.kind !== "file" || busy}
-            onClick={() => selectedEntry && activateEntry(selectedEntry)}
-          />
-          <IconButton
-            label={t("files.action.rename")}
-            icon={<RenameIcon />}
-            disabled={!canActOnSelection}
-            onClick={() => selectedEntry && openRenameModal(selectedEntry)}
-          />
-          <IconButton
-            label={t("files.action.copy")}
-            icon={<CopyIcon />}
-            disabled={!canActOnSelection}
-            onClick={() => selectedEntry && openTransferModal("copy", selectedEntry)}
-          />
-          <IconButton
-            label={t("files.action.move")}
-            icon={<MoveIcon />}
-            disabled={!canActOnSelection}
-            onClick={() => selectedEntry && openTransferModal("move", selectedEntry)}
-          />
-          <IconButton
-            label={t("files.action.delete")}
-            icon={<DeleteIcon />}
-            className="icon-button--danger"
-            disabled={!canActOnSelection}
-            onClick={() => selectedEntry && openDeleteModal(selectedEntry)}
-          />
-        </div>
-      ) : null}
+      <div className="file-tree__actions" role="toolbar" aria-label={t("files.actions.aria")}>
+        <IconButton
+          label={t("files.openFolder")}
+          icon={<OpenFolderIcon />}
+          disabled={busy}
+          onClick={() => void handleOpenFolder()}
+        />
+        <IconButton
+          label={t("files.closeFolder")}
+          icon={<CloseFolderIcon />}
+          disabled={!workspace || busy}
+          onClick={() => void handleCloseFolder()}
+        />
+        <IconButton
+          label={t("files.refresh")}
+          icon={<RefreshIcon />}
+          disabled={!workspace || busy}
+          onClick={() => void refreshAll()}
+        />
+        <IconButton
+          label={t("files.action.newFile")}
+          icon={<NewFileIcon />}
+          disabled={!workspace || busy}
+          onClick={() => openCreateModal("file")}
+        />
+        <IconButton
+          label={t("files.action.newFolder")}
+          icon={<NewFolderIcon />}
+          disabled={!workspace || busy}
+          onClick={() => openCreateModal("dir")}
+        />
+        <IconButton
+          label={t("files.action.open")}
+          icon={<OpenFileIcon />}
+          disabled={!selectedEntry || selectedEntry.kind !== "file" || busy}
+          onClick={() => selectedEntry && activateEntry(selectedEntry)}
+        />
+        <IconButton
+          label={t("files.action.rename")}
+          icon={<RenameIcon />}
+          disabled={!canActOnSelection}
+          onClick={() => selectedEntry && openRenameModal(selectedEntry)}
+        />
+        <IconButton
+          label={t("files.action.copy")}
+          icon={<CopyIcon />}
+          disabled={!canActOnSelection}
+          onClick={() => selectedEntry && openTransferModal("copy", selectedEntry)}
+        />
+        <IconButton
+          label={t("files.action.move")}
+          icon={<MoveIcon />}
+          disabled={!canActOnSelection}
+          onClick={() => selectedEntry && openTransferModal("move", selectedEntry)}
+        />
+        <IconButton
+          label={t("files.action.delete")}
+          icon={<DeleteIcon />}
+          className="icon-button--danger"
+          disabled={!canActOnSelection}
+          onClick={() => selectedEntry && openDeleteModal(selectedEntry)}
+        />
+      </div>
 
       {!workspace ? (
         <div className="file-tree__empty">
           <p className="file-tree__empty-title">{t("files.noWorkspace.title")}</p>
           <p>{t("files.noWorkspace.hint")}</p>
-          <button
-            type="button"
-            className="button button--primary"
-            onClick={() => void handleOpenFolder()}
-            disabled={busy}
-          >
-            {t("files.openFolder")}
-          </button>
         </div>
       ) : (
         <div

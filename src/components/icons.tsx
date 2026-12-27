@@ -112,6 +112,25 @@ export function DeleteIcon(props: IconProps) {
   );
 }
 
+export function CloseFolderIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M1.5 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5h6.5a1 1 0 0 1 1 1v3" />
+      <path d="M1.5 4.5v8a1 1 0 0 0 1 1h6.5" />
+      <path d="M11 10.5 14.5 14M14.5 10.5 11 14" />
+    </IconBase>
+  );
+}
+
+export function OpenFolderIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M1.5 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5h6.5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1Z" />
+      <path d="M6.5 10.5 10.5 6.5M7.5 6.5h3v3" />
+    </IconBase>
+  );
+}
+
 export function OpenFileIcon(props: IconProps) {
   return (
     <IconBase {...props}>

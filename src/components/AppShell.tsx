@@ -2,13 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { AppInfo, LanguagePreference, ThemePreference } from "../bindings";
 import { CodeMirrorEditor } from "../features/editor/CodeMirrorEditor";
+import { documentDirectoryHint } from "../features/editor/documentDisplay";
 import { FileTree } from "../features/files/FileTree";
 import { useI18n } from "../i18n";
 import { getAppInfo } from "../services/app";
 import { useDocuments } from "../stores/documents";
 import { useSettings } from "../stores/settings";
-import { IconButton } from "./IconButton";
-import { CloseIcon, NewFileIcon, OpenIcon, RefreshIcon, SaveAsIcon, SaveIcon } from "./icons";
 import { MenuBar } from "./MenuBar";
 import { Modal } from "./Modal";
 import { ResizableSidePanel, useResizablePanel } from "./SidePanel";
@@ -74,7 +73,9 @@ export function AppShell() {
 
   const canSave = document !== null && (document.kind === "untitled" || !document.readOnly);
   const canSaveAs = document !== null;
+  const canReload = document !== null && document.kind !== "untitled";
   const canClose = document !== null;
+  const directoryHint = document ? documentDirectoryHint(document) : null;
 
   return (
     <div className="app-shell">
@@ -102,6 +103,17 @@ export function AppShell() {
         terminalVisible={terminalVisible}
         onToggleSidebar={toggleSidebar}
         onToggleTerminal={toggleTerminal}
+        onNewFile={() => void documents.newUntitled()}
+        onOpenFile={() => void documents.openExternalFile()}
+        onSaveFile={() => void documents.save()}
+        onSaveAsFile={() => void documents.saveAs()}
+        onReloadFile={() => void documents.reload()}
+        onCloseFile={() => void documents.close()}
+        canSave={canSave}
+        canSaveAs={canSaveAs}
+        canReload={canReload}
+        canClose={canClose}
+        busy={busy}
       />
 
       <div className={`workbench${sidebarVisible ? "" : " workbench--sidebar-hidden"}`}>
@@ -125,7 +137,9 @@ export function AppShell() {
               onEntryRenamed={documents.noteWorkspaceRenamed}
               onEntryMoved={documents.noteWorkspaceMoved}
               onEntryDeleted={documents.noteWorkspaceDeleted}
+              onBeforeWorkspaceClose={documents.confirmWorkspaceClose}
               onWorkspaceClosed={documents.noteWorkspaceClosed}
+              onWorkspaceReplaced={documents.noteWorkspaceReplaced}
             />
           </ResizableSidePanel>
         ) : null}
@@ -135,7 +149,11 @@ export function AppShell() {
             <h2 className="editor-header__title">{t("editor.title")}</h2>
             {document ? (
               <div className="editor-document">
-                <span className="editor-document__title" data-testid="document-title" title={document.title}>
+                <span
+                  className="editor-document__title"
+                  data-testid="document-title"
+                  title={document.displayPath}
+                >
                   {document.title}
                   {dirty ? (
                     <span className="editor-dirty" title={t("editor.unsaved")} aria-label={t("editor.unsaved")}>
@@ -144,9 +162,15 @@ export function AppShell() {
                     </span>
                   ) : null}
                 </span>
-                <span className="editor-header__note" title={document.displayPath}>
-                  {document.displayPath}
-                </span>
+                {directoryHint ? (
+                  <span
+                    className="editor-document__path"
+                    data-testid="document-path"
+                    title={document.displayPath}
+                  >
+                    {directoryHint}
+                  </span>
+                ) : null}
                 <span className="editor-badge">{t(`editor.encoding.${document.encoding}`)}</span>
                 <span className="editor-badge">{document.eol.toUpperCase()}</span>
                 {document.readOnly ? (
@@ -156,50 +180,6 @@ export function AppShell() {
             ) : (
               <span className="editor-header__note">{t("editor.placeholder.hint")}</span>
             )}
-            <div className="editor-actions" role="toolbar" aria-label={t("editor.actions.aria")}>
-              <IconButton
-                label={t("editor.action.new")}
-                icon={<NewFileIcon />}
-                onClick={() => void documents.newUntitled()}
-                disabled={busy}
-              />
-              <IconButton
-                label={t("editor.action.open")}
-                icon={<OpenIcon />}
-                onClick={() => void documents.openExternalFile()}
-                disabled={busy}
-              />
-              {document ? (
-                <>
-                  <IconButton
-                    label={t("editor.action.save")}
-                    icon={<SaveIcon />}
-                    onClick={() => void documents.save()}
-                    disabled={busy || !canSave}
-                  />
-                  <IconButton
-                    label={t("editor.action.saveAs")}
-                    icon={<SaveAsIcon />}
-                    onClick={() => void documents.saveAs()}
-                    disabled={busy}
-                  />
-                  {document.kind !== "untitled" ? (
-                    <IconButton
-                      label={t("editor.action.reload")}
-                      icon={<RefreshIcon />}
-                      onClick={() => void documents.reload()}
-                      disabled={busy}
-                    />
-                  ) : null}
-                  <IconButton
-                    label={t("editor.action.close")}
-                    icon={<CloseIcon />}
-                    onClick={() => void documents.close()}
-                    disabled={busy}
-                  />
-                </>
-              ) : null}
-            </div>
           </div>
           <div className="editor-host">
             {document ? (
@@ -215,24 +195,6 @@ export function AppShell() {
               <div className="editor-empty">
                 <h3 className="editor-empty__title">{t("editor.placeholder.title")}</h3>
                 <p>{t("editor.placeholder.hint")}</p>
-                <div className="editor-empty__actions">
-                  <button
-                    type="button"
-                    className="button button--primary"
-                    onClick={() => void documents.newUntitled()}
-                    disabled={busy}
-                  >
-                    {t("editor.action.new")}
-                  </button>
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={() => void documents.openExternalFile()}
-                    disabled={busy}
-                  >
-                    {t("editor.action.open")}
-                  </button>
-                </div>
               </div>
             )}
           </div>

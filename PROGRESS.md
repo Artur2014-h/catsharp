@@ -2,7 +2,7 @@
 
 Обновлено: 2026-12-27
 Текущая рабочая директория: `C:\Users\arthu\Desktop\catsharp`
-Текущая версия: **v0.3.1** (semver в метаданных: `0.3.1`; Pre-release `v0.{stage}.{hotfix}`, Stage 3 завершён, hotfix `1`)
+Текущая версия: **v0.3.2** (semver в метаданных: `0.3.2`; Pre-release `v0.{stage}.{hotfix}`, Stage 3 завершён, hotfix `2`)
 
 ## Текущий этап Roadmap
 
@@ -10,6 +10,7 @@
 **Этап 2 «Базовое окно и интерфейс» — ЗАВЕРШЁН (20/20 задач, 100% этапа).**
 **Этап 3 «WinFs и файловая подсистема» — ЗАВЕРШЁН (18/18 задач, 100% этапа).**
 **Hotfix v0.3.1 «UI: боковые панели и иконки» — ЗАВЕРШЁН (12/12 задач, 100% hotfix).**
+**Hotfix v0.3.2 «UI: организация кнопок и меню» — ЗАВЕРШЁН (10/10 задач, 100% hotfix).**
 
 Общий прогресс Roadmap: **3/15 этапов завершено (20,0%)** — считается по полностью завершённым и проверенным этапам.
 Следующий этап — **Этап 4 «Редактор документов»**; не начат (ожидает отдельного разрешения пользователя).
@@ -25,6 +26,65 @@
 - Проверки версионирования Stage 3: `npm run verify:stage1` — OK (typecheck; 51/51 frontend-тестов в 8 файлах; build; bindings актуальны; versions `0.3.0`; cargo check; 50/50 Rust-тестов; fmt); `cargo clippy --workspace --all-targets -- -D warnings` — OK; `npx tauri build --debug --no-bundle` — OK (`target/debug/catsharp.exe`, 0.3.0); runtime CDP smoke и Stage 1 probes 7/7 — OK; приложение закрывается штатно.
 - Hotfix v0.3.1 (2026-12-27): **`v0.3.1`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock` (через Cargo), `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура версии), `docs/BUILD_AND_RELEASE.md`, `docs/ROADMAP.md`, `README.md`, `PROGRESS.md`.
 - Проверки версионирования v0.3.1: `npm run verify:stage1` — OK (typecheck; 60/60 frontend-тестов в 9 файлах; build; bindings актуальны; versions `0.3.1`; cargo check; 50/50 Rust-тестов; fmt); `cargo clippy --workspace --all-targets -- -D warnings` — OK. Stage 4 не начат; версия `v0.4.0` — только после его завершения.
+- Hotfix v0.3.2 (2026-12-27): **`v0.3.2`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock` (через Cargo), `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура версии), `docs/BUILD_AND_RELEASE.md`, `docs/ROADMAP.md`, `README.md`, `PROGRESS.md`.
+- Проверки версионирования v0.3.2: `npm run verify:stage1` — OK (typecheck; 75/75 frontend-тестов в 11 файлах; build; bindings актуальны; versions `0.3.2`; cargo check; 50/50 Rust-тестов; fmt); `cargo clippy --workspace --all-targets -- -D warnings` — OK; `npx tauri build --debug --no-bundle` — OK (`target/debug/catsharp.exe`, 0.3.2); runtime CDP smoke — OK. Stage 4 не начат; версия `v0.4.0` — только после его завершения.
+
+---
+
+## Hotfix v0.3.2 — UI: организация кнопок, заголовок документа, Проводник и выпадающие меню (ЗАВЕРШЁН 2026-12-27)
+
+### Выполненные задачи (10/10)
+
+- [x] Инвентаризация: `PROGRESS.md`, `docs/ROADMAP.md`, `AppShell`, `Toolbar`, `MenuBar`, `FileTree`, `IconButton`, `icons.tsx`, `documents` store, CSS, RU/EN-каталоги, все места отображения имени/пути активного документа, кнопки панелей/терминала, дублирующиеся обработчики и текущее позиционирование меню (`.menu__dropdown` был `position:absolute` внутри `.menubar`, т.е. привязан к левому краю menubar, а не к кнопке-триггеру).
+- [x] **Кнопки редактора перенесены в верхнюю панель:** `Toolbar` теперь содержит группу «Видимость панелей» (Sidebar/Terminal) и группу «Документ» с шестью иконками: New File, Open File…, Save, Save As…, Reload, Close document (порядок как в задании). Используются те же обработчики `documents.*` из `AppShell`, что и в `File`-меню; `Reload` доступен только при document && kind !== untitled (disabled для untitled/без документа), `Save` — по `canSave`, `Save As`/`Close` — при наличии документа. В `editor-header` и пустом состоянии редактора кнопок действий больше нет (только заголовок/подсказка/метаданные); `File`-меню осталось альтернативным способом вызова. Дубликатов кнопок в разных панелях для одного обработчика нет; обновлены i18n-подсказка пустого состояния и ключ `toolbar.views.aria`.
+- [x] **Устранение дублирования имени документа:** добавлена `src/features/editor/documentDisplay.ts` (`documentDirectoryHint`): для заголовка редактора имя (`document.title`) показывается один раз; путь отображается только как каталог-подсказка (`data-testid="document-path"`), без последнего компонента-имени. Для workspace-файла в корне (`README.md`) и untitled путь скрыт; для вложенного `src/guide.md` показывается `src`; для external `C:\work\notes.txt` — `C:\work`. Dirty-маркер (`•`), кодировка, EOL и read-only сохранены; при переключении сессий заголовок/путь обновляются без устаревших значений. `title`-атрибут заголовка/пути содержит полный displayPath.
+- [x] **Порядок и состав иконок Проводника:** все действия собраны в одну группу `.file-tree__actions` (`role="toolbar"`, aria-label «File actions/Действия с файлами») в порядке: 1) Open Folder…, 2) Close Folder, 3) Refresh, 4) New File, 5) New Folder, 6) Open, 7) Rename, 8) Copy, 9) Move, 10) Delete. Из шапки workspace удалены отдельные Refresh/Close Folder; там осталось только имя корня. Кнопка-текст Open Folder… в пустом состоянии удалена (её роль выполняет первая иконка группы; дублирующей кнопки нет), пустое состояние содержит только сообщение/подсказку. Все 10 кнопок — `IconButton` 28×28 с одинаковыми отступами/состояниями; без workspace `Close Folder`, `Refresh` и файловые операции disabled, `Open Folder…` активна (смена папки защищена подтверждением).
+- [x] **Пиктограмма «Закрыть папку»:** добавлен `CloseFolderIcon` (папка с крестиком, единый стиль 16×16/stroke 1.25/currentColor) и `OpenFolderIcon` (папка со стрелкой) для первой кнопки. `Close Folder` использует существующий `handleCloseFolder` → `fileService.closeWorkspace()` (`workspace_close`), не удаляет файлы на диске, при отсутствии workspace disabled, локализованные `aria-label`/`title` (`files.closeFolder`), focus-visible и клавиатура обеспечены `IconButton`.
+- [x] **Защита несохранённых документов при закрытии/смене workspace:** в `DocumentsProvider` добавлены `confirmWorkspaceClose()` (находит dirty workspace-сессию и использует существующую discard-модалку `askDiscard`; при отсутствии dirty — `true`) и `noteWorkspaceReplaced()` (очистка workspace-сессий без info-тоста при успешной смене папки). `FileTree` вызывает `onBeforeWorkspaceClose` до `workspace_close`/`pick_workspace`; при отмене действие прерывается, при подтверждении закрывается workspace, очищаются workspace-сессии, Проводник возвращается в пустое состояние, а на диске ничего не удаляется. При смене папки после успешного выбора вызывается `onWorkspaceReplaced`. Явный Close/Reload документов и переключение файлов работают как в v0.3.1 (dirty-сессии сохраняются).
+- [x] **Аудит кнопок боковой панели/терминала:** единственная основная видимая кнопка показа/скрытия каждой панели — в `Toolbar` (группа «Видимость панелей»), без дублей в заголовках sidebar/terminal и где-либо ещё; обе используют `IconButton` с `aria-pressed`, динамическим `aria-label`/`title` («Показать/Скрыть…», «Show/Hide…») и общим состоянием `AppShell`. Пункты `View` (`menuitemcheckbox`) — альтернативный способ с тем же `sidebarVisible`/`terminalVisible`; при переключении из меню или кнопки состояние, `aria-checked` меню, `aria-pressed`, подпись/иконка кнопки остаются синхронизированы; повторные нажатия не рассинхронизируют интерфейс.
+- [x] **Позиционирование выпадающих меню:** новый переиспользуемый `src/components/AnchoredPopup.tsx` — чистая `computeAnchoredPosition({anchor, popoverWidth, popoverHeight, viewportWidth, viewportHeight, gap, padding})` и хук `useAnchoredPosition({open, anchorRef, popoverRef, anchorKey, gap, viewportPadding})`. Popup рендерится `position: fixed` в viewport-координатах: верхний левый угол выравнивается по кнопке-триггеру; при нехватке места справа сдвигается влево и всегда зажимается в `[padding, viewport - padding]`; при нехватке места снизу переворачивается вверх (`data-placement="top"`), при нехватке с обеих сторон выбирается/зажимается сторона с большим местом; popup скрыт (`visibility:hidden`) до первого замера в `useLayoutEffect` (без скачка из угла окна); пересчёт на `resize`, `scroll`, `visualViewport` resize, `ResizeObserver` и при смене `anchorKey` (переключение между верхними меню). `MenuBar` использует хук для File/View/Help (и будущих меню); `.menu__dropdown` больше не `absolute` от `.menubar`, добавлены `max-width`/`max-height` и `overflow-y:auto`; навигация клавиатурой (Arrow/Home/End/Tab/Escape), focus первого пункта и закрытие кликом вне меню сохранены; RU/EN-подписи не влияют на геометрию.
+- [x] **Стили/локализация:** в `layout.css` добавлены `.toolbar__group`, `.toolbar__separator`, `.editor-document__path`; удалены неиспользуемые `.editor-actions`/`.editor-empty__actions`; `.file-tree__actions` — единая flex-wrap группа с одинаковыми отступами; `.menu__dropdown` обновлён под anchored-позиционирование; в i18n добавлен `toolbar.views.aria` и уточнена подсказка пустого редактора (RU/EN); новые ключи паритетны. Новых библиотек иконок и эмодзи нет.
+- [x] **Тесты/документация/версия:** новые `src/components/AnchoredPopup.test.tsx` (6 тестов геометрии: привязка к триггеру, каждое меню к своей кнопке, сдвиг влево/зажим, переворот вверх, тесный viewport, кастомные gap/padding, popup больше viewport) и `src/features/editor/documentDisplay.test.ts` (3 теста), обновлены `FileTree.test.tsx` (порядок 10 иконок, disabled-состояния, защита workspace, удаление пустой кнопки-open, RU-набор) и `App.test.tsx` (+5 тестов hotfix v0.3.2: перенос кнопок/единственный обработчик/disabled и пустое состояние; имя и путь без дублей для untitled/root/nested/external и переключение; защита dirty workspace при Close Folder; синхронизация Toolbar↔View и отсутствие дублей панелей; позиционирование всех меню, границы, resize, закрытие и RU). Итого 11 файлов, 75/75 тестов (было 9/60). Обновлены `PROGRESS.md`, `docs/{ROADMAP,ARCHITECTURE,MODULES,PROJECT_STRUCTURE,DEVELOPER_GUIDE,BUILD_AND_RELEASE}.md`, `README.md`; версия `0.3.2`/`v0.3.2`.
+
+### Проверки hotfix v0.3.2 (после bump до 0.3.2)
+
+| Проверка | Результат |
+|---|---|
+| `npm run typecheck` | OK |
+| `npm run test` (Vitest 5.1.2, jsdom) | OK: 11 файлов, 75/75 тестов |
+| `npm run build` | OK; прежнее предупреждение Vite о chunk >500 kB не блокирует |
+| `npm run check:bindings` | OK, bindings актуальны (Rust-контракты не менялись) |
+| `npm run check:versions` | OK: `versions match: 0.3.2` |
+| `npm run verify:stage1` | OK (typecheck, 75/75 frontend, build, bindings, versions 0.3.2, cargo check, 50/50 Rust, fmt) |
+| `cargo check --workspace --all-targets` | OK, без предупреждений |
+| `cargo test --workspace` | OK: 50/50 (`cat-core` 47, `cat-desktop` 3) |
+| `cargo fmt --all -- --check` | OK |
+| `cargo clippy --workspace --all-targets -- -D warnings` | OK |
+| `npx tauri build --debug --no-bundle` | OK: `target/debug/catsharp.exe` (0.3.2) |
+| Frontend hotfix coverage | OK: кнопки редактора только в Toolbar, дублей нет, существующие обработчики; имя/путь без повторов; Explorer-группа из 10 иконок в заданном порядке, Close Folder/Refresh/New disabled без workspace; закрытие workspace с dirty-защитой и возврат в пустое состояние; Toolbar↔View sync, aria-pressed/labels, отсутствие дублей; geometry popover (trigger-relative/flip/shift/clamp/resize/RU); Escape/внешний клик/клавиатура |
+| Rust/Stage 1–3 регрессия | OK: Rust-тесты 50/50 (Windows temp-dir, junction/reparse, path-атаки, save/conflict, grants, assets); WinFs/IPC/capabilities/CSP не менялись; bindings актуальны |
+| Runtime CDP smoke (embedded debug, 0.3.2, RU-локаль ОС, viewport 1536×802) | OK: `Untitled 1`, версия `v0.3.2`; в Toolbar группы «Видимость панелей» и «Действия с документом» (8 кнопок: 2 панели + 6 редактора), все SVG-иконки с совпадающими локализованными `aria-label`/`title` и пустым видимым текстом; `Reload` disabled для untitled; в `.editor-header`/`.editor-empty` 0 кнопок; заголовок содержит `Untitled 1` один раз, path отсутствует, бейджи UTF-8/CRLF на месте; Проводник — 10 иконок в порядке «Открыть папку…, Закрыть папку, Обновить, Новый файл, Новая папка, Открыть, Переименовать, Копировать, Переместить, Удалить», без workspace disabled все кроме «Открыть папку…»; кнопок управления sidebar/terminal в DOM ровно по 1; меню «Файл»/«Вид»/«Справка» открылись с `position: fixed`, `left` = left своей кнопки (45/96/138px), `top = trigger.bottom + 2` (31px), внутри viewport; Escape закрывает; переключение «Боковая панель»/«Терминал» из View синхронизирует кнопки Toolbar (`aria-pressed`/подпись «Показать/Скрыть…») и наоборот; клик «Новый файл» в Toolbar создал `Untitled 2`, «Закрыть документ» вернул пустое состояние («Документ не открыт», 0 кнопок в редакторе, Close/Reload disabled, New активна); закрытие через WM_CLOSE штатное |
+
+### Решения/ошибки hotfix v0.3.2
+
+1. **Один обработчик — одна основная кнопка:** `Toolbar` получает те же колбэки `documents.*`, что и `MenuBar`; пустое состояние редактора больше не дублирует New/Open; `File`-меню остаётся альтернативой. Для `FileTree` кнопка Open Folder перенесена из пустого состояния в общую группу действий, поэтому дублирующей текстовой кнопки нет; пустое состояние показывает только сообщение.
+2. **Путь без повтора имени:** заголовок и путь формируются из `document.title` и `documentDirectoryHint(document)`; для root workspace и untitled путь не рендерится; при переключении сессий оба значения реактивно обновляются.
+3. **Закрытие workspace и защита документов:** защита выполняется до `workspace_close`/`pick_workspace` через `confirmWorkspaceClose` (существующая discard-модалка); при отмене не вызывается `workspace_close`; после успешного закрытия `noteWorkspaceClosed` очищает workspace-сессии (initial untitled/external остаются), Проводник — в пустом состоянии; при смене папки `noteWorkspaceReplaced` очищает старые workspace-сессии без ложного тоста «workspace closed».
+4. **Позиционирование меню:** вместо CSS `absolute` относительно `.menubar` используется `useAnchoredPosition` с `position:fixed` и координатами от `getBoundingClientRect` триггера; до первого замера popup скрыт, что исключает визуальный скачок. При смене открытого меню (File→View→Help) `anchorKey` заставляет пересчитать позицию. Добавлены listeners `resize`/`scroll`/ResizeObserver; `computeAnchoredPosition` покрыт отдельными unit-тестами.
+5. **Флейки тестов:** в общем helper `openNotesFromExplorer` добавлено ожидание текста `hello` в `.cm-content`, чтобы `EditorView` гарантированно пересоздался для новой сессии до ввода в тестах конфликтов; аналогичное ожидание уже было в тесте переключения сессий.
+
+### Новые/изменённые файлы hotfix v0.3.2
+
+- **Новые:** `src/components/AnchoredPopup.tsx`, `src/components/AnchoredPopup.test.tsx`, `src/features/editor/documentDisplay.ts`, `src/features/editor/documentDisplay.test.ts`.
+- **Изменённые:** `src/components/{Toolbar,AppShell,MenuBar,icons}.tsx`, `src/features/files/{FileTree.tsx,FileTree.test.tsx}`, `src/stores/documents.tsx`, `src/i18n/{en.ts,ru.ts}`, `src/styles/{layout.css,components.css}`, `src/App.test.tsx`, `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `src-tauri/tauri.conf.json`, `README.md`, `PROGRESS.md`, `docs/{ROADMAP,ARCHITECTURE,MODULES,PROJECT_STRUCTURE,DEVELOPER_GUIDE,BUILD_AND_RELEASE}.md`.
+- **Удалённые файлы:** отсутствуют. WinFs, Tauri-команды, IPC-контракты, capabilities и CSP не изменялись (только bump версии).
+
+### Оставшиеся ограничения hotfix v0.3.2
+
+- Вкладок по-прежнему нет (Stage 4): сессии открытых документов живут в памяти, активен один редактор; скрытые dirty-сессии workspace возвращаются кликом по файлу в дереве.
+- Ширина боковой панели не сохраняется между перезапусками (SQLite-персистентность — Stage 5, как зафиксировано в v0.3.1).
+- Название «New File» используется и для нового untitled-документа в верхней панели, и для создания файла в Проводнике (разные команды в разных группах с собственными `aria-label`/tooltip); это не дублирование одного действия.
+- Runtime smoke выполнен через CDP в debug-сборке; интерактивное открытие нативных диалогов не автоматизировалось (не менялись в этом hotfix).
 
 ---
 
@@ -312,3 +372,5 @@
 **Обновление после Stage 3 (2026-12-27):** Этап 3 «WinFs и файловая подсистема» завершён и проверен (см. раздел Stage 3 выше), версия `v0.3.0`. Следующий этап — **Этап 4 «Редактор документов»**; не начат, начинать только после отдельного разрешения пользователя.
 
 **Обновление после hotfix v0.3.1 (2026-12-27):** UI hotfix (изменяемая ширина боковой панели с обновлением Q-26, единый набор пиктограмм стандартных действий, открытие файлов одним кликом с сохранением dirty-сессий) завершён и проверен, версия `v0.3.1`. Этап 4 по-прежнему не начат; вкладки не добавлялись.
+
+**Обновление после hotfix v0.3.2 (2026-12-27):** UI hotfix (действия редактора в верхней панели, устранение дублирования имени/пути и кнопок, упорядоченная группа Проводника с «Закрыть папку» и защитой dirty-workspace, синхронизация Toolbar↔View, anchored-позиционирование выпадающих меню) завершён и проверен, версия `v0.3.2`. Этап 4 по-прежнему не начат; вкладки не добавлялись.

@@ -79,7 +79,7 @@ vi.mock("./services/files", () => ({
 
 const appInfoFixture: AppInfo = {
   name: "cat#",
-  version: "0.3.1",
+  version: "0.3.2",
   identifier: "com.catsharp.desktop",
   settingsSchemaVersion: 1,
   dbSchemaVersion: 1,
@@ -164,6 +164,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 async function renderAppAndWait() {
@@ -213,6 +214,8 @@ async function openNotesFromExplorer() {
   // Single click opens the file immediately; no double click is required.
   fireEvent.click(row);
   await waitFor(() => expect(screen.getByTestId("document-title").textContent).toContain("notes.txt"));
+  // Wait until CodeMirror has rebuilt the buffer for the newly active session.
+  await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("hello"));
 }
 
 const secondFixture: LoadedDocument_Serialize = {
@@ -238,7 +241,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Editor" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
     expect(document.querySelector(".cm-editor")).toBeTruthy();
-    expect(await screen.findByText("Version v0.3.1")).toBeTruthy();
+    expect(await screen.findByText("Version v0.3.2")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Show terminal" }));
     expect(screen.getByRole("heading", { name: "Terminal" })).toBeTruthy();
@@ -293,7 +296,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Редактор" })).toBeTruthy();
     expect(screen.getByText("Папка не открыта")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Открыть папку…" })).toBeTruthy();
-    expect(await screen.findByText("Версия v0.3.1")).toBeTruthy();
+    expect(await screen.findByText("Версия v0.3.2")).toBeTruthy();
     expect(document.documentElement.lang).toBe("ru");
 
     const saved = mocks.saveSettings.mock.calls[0]?.[0] as Settings;
@@ -304,7 +307,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "О программе cat#" }));
     const dialog = screen.getByRole("dialog", { name: "О программе cat#" });
     expect(dialog.textContent).toContain("Лёгкий текстовый редактор с возможностями минималистичной IDE.");
-    expect(dialog.textContent).toContain("Версия v0.3.1");
+    expect(dialog.textContent).toContain("Версия v0.3.2");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Switch back to English and verify menus/status flip back.
@@ -315,7 +318,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "English" }));
     expect(await screen.findByRole("heading", { name: "Explorer" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
-    expect(await screen.findByText("Version v0.3.1")).toBeTruthy();
+    expect(await screen.findByText("Version v0.3.2")).toBeTruthy();
     expect(document.documentElement.lang).toBe("en");
 
     const secondSave = mocks.saveSettings.mock.calls[1]?.[0] as Settings;
@@ -333,7 +336,7 @@ describe("App Stage 2 shell", () => {
 
     const dialog = screen.getByRole("dialog", { name: "About cat#" });
     expect(dialog.textContent).toContain("A lightweight text editor with minimalist IDE capabilities.");
-    expect(dialog.textContent).toContain("Version v0.3.1");
+    expect(dialog.textContent).toContain("Version v0.3.2");
     expect(document.activeElement).toBe(dialog.querySelector("[data-autofocus]"));
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -417,6 +420,11 @@ describe("App Stage 3 documents integration", () => {
     await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("hello.txt"));
     expect(screen.getByText("Saved “hello.txt”")).toBeTruthy();
     expect(screen.getByTestId("document-title").textContent).not.toContain("•");
+    // External path hint shows only the folder; the file name appears once.
+    const documentHeader = document.querySelector(".editor-document") as HTMLElement;
+    expect(screen.getByTestId("document-title").textContent).toBe("hello.txt");
+    expect(within(documentHeader).getByTestId("document-path").textContent).toBe("C:\\tmp");
+    expect(documentHeader.textContent?.split("hello.txt")).toHaveLength(2);
   });
 
   it("opens a .txt workspace file from the Explorer in the shared CodeMirror editor", async () => {
@@ -435,6 +443,10 @@ describe("App Stage 3 documents integration", () => {
     expect(screen.getByText("LF")).toBeTruthy();
     await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("hello"));
     expect((document.querySelector("[role=treeitem]") as HTMLElement).getAttribute("aria-selected")).toBe("true");
+    // Root workspace file: no repeated path/name next to the title.
+    const header = document.querySelector(".editor-document") as HTMLElement;
+    expect(screen.queryByTestId("document-path")).toBeNull();
+    expect(header.textContent?.split("notes.txt")).toHaveLength(2);
   });
 
   it("saves an opened workspace document and resolves conflicts only after explicit confirmation", async () => {
@@ -627,6 +639,7 @@ describe("App Stage 3 documents integration", () => {
     // Single click opens notes.txt.
     fireEvent.click(notesRow);
     await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("notes.txt"));
+    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("hello"));
     expect(notesRow.getAttribute("aria-selected")).toBe("true");
 
     // Edit the buffer: it becomes dirty.
@@ -707,7 +720,7 @@ describe("App Stage 3 documents integration", () => {
   });
 });
 
-describe("App UI hotfix v0.3.1", () => {
+describe("App UI hotfix v0.3.2", () => {
   it("resizes the sidebar via its own separator, clamps width and keeps it across hide/show", async () => {
     await renderAppAndWait();
     await waitForInitialEditor();
@@ -768,24 +781,48 @@ describe("App UI hotfix v0.3.1", () => {
     await renderAppAndWait();
     await waitForInitialEditor();
 
-    const actions = screen.getByRole("toolbar", { name: "Document actions" });
-    for (const name of ["New File", "Open File…", "Save", "Save As…", "Close document"]) {
+    // Editor actions live in the single top toolbar group; the editor header
+    // contains no duplicate action buttons.
+    const toolbar = screen.getByRole("toolbar", { name: "Main toolbar" });
+    expect(screen.queryByRole("toolbar", { name: "Document actions" })).toBeNull();
+    const editorHeader = document.querySelector(".editor-header") as HTMLElement;
+    expect(within(editorHeader).queryAllByRole("button")).toHaveLength(0);
+    const actions = within(toolbar).getByRole("group", { name: "Document actions" });
+    for (const name of ["New File", "Open File…", "Save", "Save As…", "Reload", "Close document"]) {
       const button = within(actions).getByRole("button", { name });
       expect(button.getAttribute("title")).toBe(name);
       expect(button.getAttribute("aria-label")).toBe(name);
       expect(button.querySelector("svg")).toBeTruthy();
       expect(button.textContent).toBe("");
       expect(button.getAttribute("type")).toBe("button");
-      button.focus();
-      expect(document.activeElement).toBe(button);
+      if (!(button as HTMLButtonElement).disabled) {
+        button.focus();
+        expect(document.activeElement).toBe(button);
+      }
     }
+    // Each command has exactly one action button in the editor group.
+    for (const name of ["New File", "Open File…", "Save", "Save As…", "Reload", "Close document"]) {
+      expect(within(actions).getAllByRole("button", { name }), name).toHaveLength(1);
+    }
+    // Open File… is only in the top toolbar (the Explorer's Open button has a different label).
+    expect(screen.getAllByRole("button", { name: "Open File…" })).toHaveLength(1);
+    // Reload is present but disabled for an untitled buffer without a disk file.
+    expect((within(actions).getByRole("button", { name: "Reload" }) as HTMLButtonElement).disabled).toBe(true);
 
     // Localized tooltips and accessibility labels switch with the UI language.
     openViewMenu();
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Русский" }));
     await screen.findByRole("heading", { name: "Проводник" });
-    const ruActions = screen.getByRole("toolbar", { name: "Действия с документом" });
-    for (const name of ["Новый файл", "Открыть файл…", "Сохранить", "Сохранить как…", "Закрыть документ"]) {
+    const ruToolbar = screen.getByRole("toolbar", { name: "Основная панель инструментов" });
+    const ruActions = within(ruToolbar).getByRole("group", { name: "Действия с документом" });
+    for (const name of [
+      "Новый файл",
+      "Открыть файл…",
+      "Сохранить",
+      "Сохранить как…",
+      "Перечитать",
+      "Закрыть документ",
+    ]) {
       const button = within(ruActions).getByRole("button", { name });
       expect(button.getAttribute("title")).toBe(name);
       expect(button.querySelector("svg")).toBeTruthy();
@@ -795,5 +832,415 @@ describe("App UI hotfix v0.3.1", () => {
     expect(ruSeparator.getAttribute("title")).toBe(
       "Перетащите, чтобы изменить ширину. Двойной клик — сбросить.",
     );
+  });
+});
+
+describe("App UI hotfix v0.3.2", () => {
+  it("keeps editor actions only in the top toolbar and runs the existing handlers", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+
+    const toolbar = screen.getByRole("toolbar", { name: "Main toolbar" });
+    const panels = within(toolbar).getByRole("group", { name: "Panel visibility" });
+    expect(
+      within(panels)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Hide sidebar", "Show terminal"]);
+
+    const actions = within(toolbar).getByRole("group", { name: "Document actions" });
+    expect(
+      within(actions)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["New File", "Open File…", "Save", "Save As…", "Reload", "Close document"]);
+
+    // No action buttons remain in the editor header or empty state.
+    const editorHeader = document.querySelector(".editor-header") as HTMLElement;
+    expect(within(editorHeader).queryAllByRole("button")).toHaveLength(0);
+    expect(screen.queryByRole("toolbar", { name: "Document actions" })).toBeNull();
+    for (const name of ["New File", "Open File…", "Save", "Save As…", "Reload", "Close document"]) {
+      expect(within(actions).getAllByRole("button", { name }), name).toHaveLength(1);
+    }
+
+    // Untitled document: Reload is disabled, Save/Save As/Close are enabled.
+    expect((within(actions).getByRole("button", { name: "Reload" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(actions).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(actions).getByRole("button", { name: "Save As…" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(actions).getByRole("button", { name: "Close document" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // Save on an untitled buffer still runs the existing Save As handler.
+    mocks.saveDocumentAs.mockResolvedValueOnce(null);
+    fireEvent.click(within(actions).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.saveDocumentAs).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect((within(actions).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false),
+    );
+
+    // Open File… still invokes the existing native picker handler.
+    mocks.pickExternalFiles.mockResolvedValueOnce([]);
+    fireEvent.click(within(actions).getByRole("button", { name: "Open File…" }));
+    await waitFor(() => expect(mocks.pickExternalFiles).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect((within(actions).getByRole("button", { name: "Open File…" }) as HTMLButtonElement).disabled).toBe(false),
+    );
+
+    // New File still creates a new untitled session and switches to it.
+    mocks.createUntitledDocument.mockResolvedValueOnce({
+      ...untitledFixture,
+      docId: "doc-untitled-2",
+      title: "Untitled 2",
+      displayPath: "Untitled 2",
+    });
+    fireEvent.click(within(actions).getByRole("button", { name: "New File" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toContain("Untitled 2"));
+    await waitFor(() =>
+      expect((within(actions).getByRole("button", { name: "Close document" }) as HTMLButtonElement).disabled).toBe(false),
+    );
+
+    // Close document on a clean buffer empties the editor; no duplicate
+    // New/Open buttons appear in the empty state, only the toolbar remains.
+    fireEvent.click(within(actions).getByRole("button", { name: "Close document" }));
+    expect(await screen.findByText("No document open")).toBeTruthy();
+    expect(mocks.closeDocument).toHaveBeenCalledWith("doc-untitled-2");
+    const editorArea = document.querySelector(".editor-area") as HTMLElement;
+    expect(within(editorArea).queryAllByRole("button")).toHaveLength(0);
+    await waitFor(() =>
+      expect((within(actions).getByRole("button", { name: "Close document" }) as HTMLButtonElement).disabled).toBe(true),
+    );
+    for (const name of ["Save", "Save As…", "Reload", "Close document"]) {
+      expect((within(actions).getByRole("button", { name }) as HTMLButtonElement).disabled, name).toBe(true);
+    }
+    expect((within(actions).getByRole("button", { name: "New File" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(actions).getByRole("button", { name: "Open File…" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(within(actions).getAllByRole("button", { name: "New File" })).toHaveLength(1);
+    expect(within(actions).getAllByRole("button", { name: "Open File…" })).toHaveLength(1);
+    // Explorer still has its own separate "New File" command in its own toolbar.
+    const explorerActions = screen.getByRole("toolbar", { name: "File actions" });
+    expect(within(explorerActions).getAllByRole("button", { name: "New File" })).toHaveLength(1);
+  });
+
+  it("shows the document name once and only a non-repeating directory hint", async () => {
+    const readmeFixture: LoadedDocument_Serialize = {
+      docId: "doc-readme",
+      title: "README.md",
+      displayPath: "README.md",
+      kind: "workspace",
+      text: "# readme\n",
+      encoding: "utf8",
+      eol: "lf",
+      stamp: { ...stampFixture, fileId: "7777-0001", size: 9, sha256: "d".repeat(64) },
+      readOnly: false,
+    };
+    const guideFixture: LoadedDocument_Serialize = {
+      docId: "doc-guide",
+      title: "guide.md",
+      displayPath: "src/guide.md",
+      kind: "workspace",
+      text: "guide\n",
+      encoding: "utf8",
+      eol: "lf",
+      stamp: { ...stampFixture, fileId: "7777-0002", size: 6, sha256: "e".repeat(64) },
+      readOnly: false,
+    };
+    mocks.pickWorkspace.mockResolvedValueOnce({ rootPath: "C:\\work\\demo" });
+    mocks.listWorkspace.mockImplementation(async (relDir: string) => {
+      if (relDir === "") {
+        return {
+          entries: [
+            { name: "src", relPath: "src", kind: "dir" },
+            { name: "README.md", relPath: "README.md", kind: "file" },
+          ],
+        };
+      }
+      if (relDir === "src") {
+        return { entries: [{ name: "guide.md", relPath: "src/guide.md", kind: "file" }] };
+      }
+      return { entries: [] };
+    });
+    mocks.statWorkspace.mockImplementation(async (relPath: string) => ({
+      size: relPath === "README.md" ? 9 : 6,
+      isDirectory: false,
+      isReparse: false,
+      binary: false,
+    }));
+    mocks.openWorkspaceDocument.mockImplementation(async (relPath: string) =>
+      relPath === "README.md" ? { ...readmeFixture } : { ...guideFixture },
+    );
+
+    await renderAppAndWait();
+    await waitForInitialEditor();
+
+    // Untitled: correct name once, no path element, metadata badges remain.
+    const header = () => document.querySelector(".editor-document") as HTMLElement;
+    expect(screen.getByTestId("document-title").textContent).toBe("Untitled 1");
+    expect(screen.queryByTestId("document-path")).toBeNull();
+    expect(header().textContent?.split("Untitled 1")).toHaveLength(2);
+    expect(screen.getByText("UTF-8")).toBeTruthy();
+    expect(screen.getByText("CRLF")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Folder…" }));
+    const readmeRow = await screen.findByRole("treeitem", { name: "README.md" });
+    fireEvent.click(readmeRow);
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("README.md"));
+
+    // Root workspace file: the name is shown once and no path repeats it.
+    expect(screen.queryByTestId("document-path")).toBeNull();
+    expect(header().textContent?.split("README.md")).toHaveLength(2);
+    expect(screen.getByText("UTF-8")).toBeTruthy();
+    expect(screen.getByText("LF")).toBeTruthy();
+
+    // Nested file: only the parent folder is shown as path, never the file name.
+    fireEvent.click(screen.getByRole("treeitem", { name: "src" }));
+    const guideRow = await screen.findByRole("treeitem", { name: "guide.md" });
+    fireEvent.click(guideRow);
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("guide.md"));
+    expect(screen.getByTestId("document-path").textContent).toBe("src");
+    expect(screen.getByTestId("document-path").textContent).not.toContain("guide.md");
+    expect(header().textContent?.split("guide.md")).toHaveLength(2);
+
+    // Dirty marker and metadata survive alongside the unique name/path.
+    const view = editorView();
+    act(() => {
+      view.dispatch({ changes: { from: 0, insert: "x" } });
+    });
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toContain("•"));
+    expect(header().textContent?.split("guide.md")).toHaveLength(2);
+    expect(screen.getByText("UTF-8")).toBeTruthy();
+    expect(screen.getByText("LF")).toBeTruthy();
+
+    // Switching back updates title/path without stale values.
+    fireEvent.click(screen.getByRole("treeitem", { name: "README.md" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("README.md"));
+    expect(screen.queryByTestId("document-path")).toBeNull();
+    expect(header().textContent).not.toContain("guide.md");
+    expect(header().textContent?.split("README.md")).toHaveLength(2);
+  });
+
+  it("protects dirty workspace documents before closing the workspace from the Explorer", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    await openNotesFromExplorer();
+
+    const view = editorView();
+    act(() => {
+      view.dispatch({ changes: { from: 0, insert: "unsaved " } });
+    });
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toContain("•"));
+
+    const closeFolder = screen.getByRole("button", { name: "Close Folder" });
+    fireEvent.click(closeFolder);
+    let dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
+    expect(dialog.textContent).toContain("notes.txt");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.closeWorkspace).not.toHaveBeenCalled();
+    expect(screen.getByRole("tree", { name: "Workspace files" })).toBeTruthy();
+    expect(screen.getByTestId("document-title").textContent).toContain("notes.txt");
+
+    fireEvent.click(closeFolder);
+    dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(mocks.closeWorkspace).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("No folder open")).toBeTruthy();
+    expect(screen.queryByRole("tree", { name: "Workspace files" })).toBeNull();
+    // Workspace sessions are closed; the pre-existing untitled session remains.
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toContain("Untitled 1"));
+    expect(screen.getByTestId("document-title").textContent).not.toContain("notes.txt");
+    const actions = screen.getByRole("toolbar", { name: "File actions" });
+    expect((within(actions).getByRole("button", { name: "Close Folder" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(actions).getByRole("button", { name: "Refresh" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(actions).getByRole("button", { name: "Open Folder…" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("has a single sidebar/terminal button each, synchronized with the View menu and icons", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+
+    const toolbar = screen.getByRole("toolbar", { name: "Main toolbar" });
+    const sidebarButton = () => within(toolbar).getByRole("button", { name: "Hide sidebar" });
+    const showSidebarButton = () => within(toolbar).getByRole("button", { name: "Show sidebar" });
+    const terminalButton = () => within(toolbar).getByRole("button", { name: "Hide terminal" });
+    const showTerminalButton = () => within(toolbar).getByRole("button", { name: "Show terminal" });
+
+    expect(screen.getAllByRole("button", { name: /sidebar/i })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /terminal/i })).toHaveLength(1);
+    const initialSidebar = within(toolbar).getByRole("button", { name: "Hide sidebar" });
+    const initialTerminal = within(toolbar).getByRole("button", { name: "Show terminal" });
+    expect(initialSidebar.getAttribute("aria-pressed")).toBe("true");
+    expect(initialSidebar.getAttribute("title")).toBe("Hide sidebar");
+    expect(initialTerminal.getAttribute("aria-pressed")).toBe("false");
+    expect(initialTerminal.getAttribute("title")).toBe("Show terminal");
+    expect(within(document.querySelector("#sidebar-panel") as HTMLElement).queryAllByRole("button", { name: /sidebar/i })).toHaveLength(0);
+
+    // View menu reflects the same state (alternative control, not a duplicate button).
+    openViewMenu();
+    expect(screen.getByRole("menuitemcheckbox", { name: "Sidebar" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("menuitemcheckbox", { name: "Terminal" }).getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Sidebar" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Explorer" })).toBeNull();
+    expect(showSidebarButton().getAttribute("aria-pressed")).toBe("false");
+    expect(showSidebarButton().getAttribute("title")).toBe("Show sidebar");
+    expect(screen.getAllByRole("button", { name: /sidebar/i })).toHaveLength(1);
+    openViewMenu();
+    expect(screen.getByRole("menuitemcheckbox", { name: "Sidebar" }).getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Sidebar" }));
+    expect(screen.getByRole("heading", { name: "Explorer" })).toBeTruthy();
+    expect(sidebarButton().getAttribute("aria-pressed")).toBe("true");
+    expect(sidebarButton().getAttribute("title")).toBe("Hide sidebar");
+
+    // Repeated toolbar toggles stay in sync with the menu.
+    fireEvent.click(sidebarButton());
+    expect(showSidebarButton().getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(showSidebarButton());
+    expect(sidebarButton().getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getAllByRole("button", { name: /sidebar/i })).toHaveLength(1);
+
+    // Terminal: toolbar toggles and panel itself has no duplicate hide button.
+    fireEvent.click(showTerminalButton());
+    expect(screen.getByRole("heading", { name: "Terminal" })).toBeTruthy();
+    expect(terminalButton().getAttribute("aria-pressed")).toBe("true");
+    expect(terminalButton().getAttribute("title")).toBe("Hide terminal");
+    const terminalPanel = document.querySelector(".terminal-panel") as HTMLElement;
+    expect(within(terminalPanel).queryAllByRole("button")).toHaveLength(0);
+    openViewMenu();
+    expect(screen.getByRole("menuitemcheckbox", { name: "Terminal" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Terminal" }));
+    expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
+    expect(showTerminalButton().getAttribute("aria-pressed")).toBe("false");
+    expect(showTerminalButton().getAttribute("title")).toBe("Show terminal");
+
+    fireEvent.click(showTerminalButton());
+    expect(screen.getByRole("heading", { name: "Terminal" })).toBeTruthy();
+    fireEvent.click(terminalButton());
+    expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /terminal/i })).toHaveLength(1);
+    expect(within(toolbar).getByRole("group", { name: "Panel visibility" }).querySelectorAll("svg")).toHaveLength(2);
+  });
+
+  it("anchors every dropdown to its trigger, flips/shifts at window bounds and survives resize and RU", async () => {
+    type AnchorKey = "file" | "view" | "help";
+    const makeRect = (left: number, top: number, width: number, height: number) =>
+      ({
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+        width,
+        height,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    const rects: Record<AnchorKey, { left: number; top: number; width: number; height: number }> = {
+      file: { left: 60, top: 0, width: 40, height: 30 },
+      view: { left: 140, top: 0, width: 40, height: 30 },
+      help: { left: 220, top: 0, width: 40, height: 30 },
+    };
+    const menuSize = { width: 230, height: 180 };
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.getAttribute("role") === "menu") {
+          return makeRect(0, 0, menuSize.width, menuSize.height);
+        }
+        if (this.getAttribute("role") === "menuitem" && this.getAttribute("aria-haspopup") === "menu") {
+          const label = (this.textContent ?? "").trim();
+          const key: AnchorKey | null =
+            label === "File" || label === "Файл"
+              ? "file"
+              : label === "View" || label === "Вид"
+                ? "view"
+                : label === "Help" || label === "Справка"
+                  ? "help"
+                  : null;
+          if (key) return makeRect(rects[key].left, rects[key].top, rects[key].width, rects[key].height);
+        }
+        return makeRect(0, 0, 0, 0);
+      });
+    const originalWidth = window.innerWidth;
+    const originalHeight = window.innerHeight;
+    const setViewport = (width: number, height: number) => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: width });
+      Object.defineProperty(window, "innerHeight", { configurable: true, writable: true, value: height });
+    };
+    setViewport(1024, 768);
+
+    try {
+      await renderAppAndWait();
+      await waitForInitialEditor();
+
+      // Each top menu opens relative to its own trigger button.
+      fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
+      let menu = await screen.findByRole("menu", { name: "File" });
+      expect(menu.style.position).toBe("fixed");
+      expect(menu.style.left).toBe("60px");
+      expect(menu.style.top).toBe("32px");
+      expect(menu.style.visibility).toBe("visible");
+      expect(menu.getAttribute("data-placement")).toBe("bottom");
+
+      fireEvent.click(screen.getByRole("menuitem", { name: "View" }));
+      menu = await screen.findByRole("menu", { name: "View" });
+      expect(menu.style.left).toBe("140px");
+      expect(menu.style.top).toBe("32px");
+
+      fireEvent.click(screen.getByRole("menuitem", { name: "Help" }));
+      menu = await screen.findByRole("menu", { name: "Help" });
+      expect(menu.style.left).toBe("220px");
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("menu")).toBeNull();
+
+      // Clicking outside closes the dropdown.
+      fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
+      expect(await screen.findByRole("menu", { name: "File" })).toBeTruthy();
+      fireEvent.mouseDown(document.body);
+      expect(screen.queryByRole("menu")).toBeNull();
+
+      // Near the right/bottom edges: shift left and flip above the trigger.
+      rects.file = { left: 900, top: 700, width: 40, height: 30 };
+      fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
+      menu = await screen.findByRole("menu", { name: "File" });
+      expect(menu.style.left).toBe(`${1024 - 4 - 230}px`);
+      expect(menu.style.top).toBe(`${700 - 2 - 180}px`);
+      expect(menu.getAttribute("data-placement")).toBe("top");
+
+      // Window resize repositions the still-open menu inside the new viewport.
+      rects.file = { left: 740, top: 500, width: 40, height: 30 };
+      act(() => {
+        setViewport(800, 600);
+        fireEvent(window, new Event("resize"));
+      });
+      await waitFor(() => expect(menu.style.left).toBe(`${800 - 4 - 230}px`));
+      expect(menu.style.top).toBe(`${500 - 2 - 180}px`);
+      expect(menu.getAttribute("data-placement")).toBe("top");
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("menu")).toBeNull();
+
+      // RU/EN labels keep the same anchor geometry.
+      act(() => {
+        setViewport(1024, 768);
+        rects.file = { left: 60, top: 0, width: 40, height: 30 };
+      });
+      fireEvent.click(screen.getByRole("menuitem", { name: "View" }));
+      fireEvent.click(await screen.findByRole("menuitemradio", { name: "Русский" }));
+      await screen.findByRole("heading", { name: "Проводник" });
+
+      fireEvent.click(screen.getByRole("menuitem", { name: "Файл" }));
+      menu = await screen.findByRole("menu", { name: "Файл" });
+      expect(menu.style.left).toBe("60px");
+      expect(menu.style.top).toBe("32px");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Вид" }));
+      menu = await screen.findByRole("menu", { name: "Вид" });
+      expect(menu.style.left).toBe("140px");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Справка" }));
+      menu = await screen.findByRole("menu", { name: "Справка" });
+      expect(menu.style.left).toBe("220px");
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("menu")).toBeNull();
+    } finally {
+      rectSpy.mockRestore();
+      setViewport(originalWidth, originalHeight);
+    }
   });
 });

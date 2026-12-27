@@ -127,10 +127,38 @@ describe("FileTree workspace and lazy loading", () => {
     renderTree();
     expect(screen.getByText("No folder open")).toBeTruthy();
     expect(screen.getByText("Open a folder to browse and edit its files.")).toBeTruthy();
-    expect(screen.getByText("Open Folder…").closest("button")).toBeTruthy();
     expect(mocks.listWorkspace).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Open Folder…" }));
+    // Explorer actions are one compact icon group in a stable order; the
+    // workspace actions are disabled until a folder is open.
+    const actions = screen.getByRole("toolbar", { name: "File actions" });
+    const actionNames = () =>
+      within(actions).getAllByRole("button").map((button) => button.getAttribute("aria-label"));
+    expect(actionNames()).toEqual([
+      "Open Folder…",
+      "Close Folder",
+      "Refresh",
+      "New File",
+      "New Folder",
+      "Open",
+      "Rename",
+      "Copy",
+      "Move",
+      "Delete",
+    ]);
+    expect((within(actions).getByRole("button", { name: "Open Folder…" }) as HTMLButtonElement).disabled).toBe(false);
+    for (const name of ["Close Folder", "Refresh", "New File", "New Folder", "Open", "Rename", "Copy", "Move", "Delete"]) {
+      expect((within(actions).getByRole("button", { name }) as HTMLButtonElement).disabled, name).toBe(true);
+    }
+    for (const button of within(actions).getAllByRole("button")) {
+      const label = button.getAttribute("aria-label") ?? "";
+      expect(button.getAttribute("title")).toBe(label);
+      expect(button.querySelector("svg")).toBeTruthy();
+      expect(button.textContent).toBe("");
+      expect(button.getAttribute("type")).toBe("button");
+    }
+
+    fireEvent.click(within(actions).getByRole("button", { name: "Open Folder…" }));
     const tree = await screen.findByRole("tree", { name: "Workspace files" });
     expect(tree).toBeTruthy();
     expect(screen.getByText("demo")).toBeTruthy();
@@ -138,18 +166,26 @@ describe("FileTree workspace and lazy loading", () => {
     expect(mocks.listWorkspace).toHaveBeenCalledTimes(1);
     expect(mocks.listWorkspace).toHaveBeenCalledWith("");
 
-    // Standard actions are icon-only buttons with accessible names and tooltips.
-    const refreshButton = screen.getByRole("button", { name: "Refresh" });
-    expect(refreshButton.getAttribute("title")).toBe("Refresh");
-    expect(refreshButton.querySelector("svg")).toBeTruthy();
-    expect(refreshButton.textContent).toBe("");
-    expect(refreshButton.tabIndex).toBe(0);
-    for (const name of ["New File", "New Folder", "Rename", "Copy", "Move", "Delete"]) {
-      const button = screen.getByRole("button", { name });
-      expect(button.getAttribute("title")).toBe(name);
-      expect(button.querySelector("svg")).toBeTruthy();
-      expect(button.textContent).toBe("");
-    }
+    // All workspace actions live in the same group; no extra Refresh/Close
+    // button remains in the workspace header.
+    expect(actionNames()).toEqual([
+      "Open Folder…",
+      "Close Folder",
+      "Refresh",
+      "New File",
+      "New Folder",
+      "Open",
+      "Rename",
+      "Copy",
+      "Move",
+      "Delete",
+    ]);
+    expect(screen.getAllByRole("button", { name: "Refresh" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Close Folder" })).toHaveLength(1);
+    expect((within(actions).getByRole("button", { name: "Close Folder" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(actions).getByRole("button", { name: "Refresh" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(within(actions).getByRole("button", { name: "Refresh" }).tabIndex).toBe(0);
+    expect(screen.getAllByRole("button", { name: "Open Folder…" })).toHaveLength(1);
     expect(mocks.pickWorkspace).toHaveBeenCalledTimes(1);
 
     const docsRow = screen.getByRole("treeitem", { name: "docs" });
@@ -236,6 +272,51 @@ describe("FileTree workspace and lazy loading", () => {
     expect(await screen.findByText("No folder open")).toBeTruthy();
     expect(onWorkspaceClosed).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("tree", { name: "Workspace files" })).toBeNull();
+    const actions = screen.getByRole("toolbar", { name: "File actions" });
+    expect((within(actions).getByRole("button", { name: "Close Folder" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(actions).getByRole("button", { name: "Refresh" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("asks document protection before closing or switching the workspace", async () => {
+    listings = { "": [entry("readme.txt", "readme.txt")] };
+    const onBeforeWorkspaceClose = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const onWorkspaceClosed = vi.fn();
+    const onWorkspaceReplaced = vi.fn();
+    await openFolder({ onBeforeWorkspaceClose, onWorkspaceClosed, onWorkspaceReplaced });
+
+    // Cancelled protection: workspace stays open and workspace_close is not called.
+    fireEvent.click(screen.getByRole("button", { name: "Close Folder" }));
+    await waitFor(() => expect(onBeforeWorkspaceClose).toHaveBeenCalledTimes(1));
+    expect(mocks.closeWorkspace).not.toHaveBeenCalled();
+    expect(screen.getByRole("tree", { name: "Workspace files" })).toBeTruthy();
+
+    // Confirmed protection: the existing workspace_close command runs and the
+    // tree returns to its empty state.
+    fireEvent.click(screen.getByRole("button", { name: "Close Folder" }));
+    await waitFor(() => expect(mocks.closeWorkspace).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("No folder open")).toBeTruthy();
+    expect(onWorkspaceClosed).toHaveBeenCalledTimes(1);
+    expect(onWorkspaceReplaced).not.toHaveBeenCalled();
+
+    // Reopen a folder, then switch to another one: the same protection hook
+    // runs before pick_workspace, and a successful switch notifies the store
+    // that the old workspace was replaced.
+    mocks.pickWorkspace.mockResolvedValueOnce({ rootPath: "C:\\work\\demo" });
+    fireEvent.click(screen.getByRole("button", { name: "Open Folder…" }));
+    await screen.findByRole("tree", { name: "Workspace files" });
+    expect(onBeforeWorkspaceClose).toHaveBeenCalledTimes(2);
+
+    onBeforeWorkspaceClose.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByRole("button", { name: "Open Folder…" }));
+    await waitFor(() => expect(onBeforeWorkspaceClose).toHaveBeenCalledTimes(3));
+    expect(mocks.pickWorkspace).toHaveBeenCalledTimes(2);
+
+    onBeforeWorkspaceClose.mockResolvedValueOnce(true);
+    mocks.pickWorkspace.mockResolvedValueOnce({ rootPath: "C:\\work\\other" });
+    fireEvent.click(screen.getByRole("button", { name: "Open Folder…" }));
+    await waitFor(() => expect(mocks.pickWorkspace).toHaveBeenCalledTimes(3));
+    expect(await screen.findByText("other")).toBeTruthy();
+    expect(onWorkspaceReplaced).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -508,6 +589,8 @@ describe("FileTree operations", () => {
     expect(screen.getByRole("button", { name: "Новый файл" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Новая папка" })).toBeTruthy();
     for (const name of [
+      "Открыть папку…",
+      "Закрыть папку",
       "Обновить",
       "Новый файл",
       "Новая папка",
