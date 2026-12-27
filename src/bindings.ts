@@ -14,6 +14,21 @@ export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	/** Stage 1 technical probe: streams three typed messages through a Tauri channel. */
 	stage1ChannelSpike: (runId: string, onEvent: Channel<Stage1ChannelMessage>, options?: InvokeOptions) => __TAURI_INVOKE<null>("stage1_channel_spike", { runId, onEvent }, options),
+	/**
+	 * Returns the current settings. Corrupt/unsupported files fall back to
+	 * defaults in memory without overwriting the file (see SettingsStore).
+	 */
+	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("get_settings", undefined, options),
+	/** Validates and persists the complete settings model. */
+	setSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("set_settings", { settings }, options),
+	/**
+	 * Frontend acknowledges `app:close-requested` after flushing its state.
+	 * 
+	 * The first acknowledgement completes the close handshake and exits the app.
+	 * Duplicate/late acknowledgements (for example after the timeout worker has
+	 * already finalized the close) are harmless no-ops.
+	 */
+	closeReady: (options?: InvokeOptions) => __TAURI_INVOKE<null>("close_ready", undefined, options),
 };
 
 /** Built-in Tauri events */
@@ -74,14 +89,37 @@ export type AppInfo = {
 	dbSchemaVersion: number,
 };
 
+export type AutosaveSettings = {
+	enabled: boolean,
+	intervalSeconds: number,
+};
+
+export type CompletionSettings = {
+	enabled: boolean,
+	delayMs: number,
+};
+
+export type EditorSettings = {
+	fontSize: number,
+	tabSize: number,
+	insertSpaces: boolean,
+	wordWrap: boolean,
+	lineNumbers: boolean,
+	activeLine: boolean,
+	autoIndent: boolean,
+	bracketMatching: boolean,
+	completion: CompletionSettings,
+	autosave: AutosaveSettings,
+};
+
 /**
  *  Stable error codes shared by the backend, IPC and the frontend.
  * 
  *  Codes are serialized in SCREAMING_SNAKE_CASE and are part of the generated
- *  TypeScript bindings. The full v1 catalogue is added together with the
- *  corresponding modules; Stage 1 defines the envelope and the first codes.
+ *  TypeScript bindings. The catalogue grows together with the modules; the
+ *  Stage 2 subset covers persistence, settings and window state.
  */
-export type ErrorCode = "INTERNAL" | "INVALID_ARGUMENT";
+export type ErrorCode = "INTERNAL" | "INVALID_ARGUMENT" | "DB_ERROR" | "DB_SCHEMA_UNSUPPORTED" | "DB_CORRUPT" | "SETTINGS_INVALID" | "SETTINGS_SCHEMA_UNSUPPORTED" | "SETTINGS_IO";
 
 /**  Who is responsible for the failure and how the UI should present it. */
 export type ErrorKind = 
@@ -89,6 +127,45 @@ export type ErrorKind =
 "user" | 
 /**  Unexpected system failure. The UI shows a generic message and points to the log. */
 "system";
+
+export type GitSettings = GitSettings_Serialize | GitSettings_Deserialize;
+
+export type GitSettings_Deserialize = {
+	executablePath?: string | null,
+};
+
+export type GitSettings_Serialize = {
+	executablePath: string | null,
+};
+
+export type InterfaceSettings = {
+	language: LanguagePreference,
+	theme: ThemePreference,
+};
+
+export type LanguagePreference = "system" | "ru" | "en";
+
+export type Settings = Settings_Serialize | Settings_Deserialize;
+
+export type Settings_Deserialize = {
+	schemaVersion: number,
+	interface: InterfaceSettings,
+	editor: EditorSettings,
+	tabs: TabsSettings,
+	terminal: TerminalSettings_Deserialize,
+	git: GitSettings_Deserialize,
+	keybindings: { [key in string]: string },
+};
+
+export type Settings_Serialize = {
+	schemaVersion: number,
+	interface: InterfaceSettings,
+	editor: EditorSettings,
+	tabs: TabsSettings,
+	terminal: TerminalSettings_Serialize,
+	git: GitSettings_Serialize,
+	keybindings: { [key in string]: string },
+};
 
 /**
  *  Temporary Stage 1 probe payload. It verifies typed Tauri channels end to end
@@ -99,6 +176,26 @@ export type Stage1ChannelMessage = {
 	sequence: number,
 	text: string,
 };
+
+export type TabsSettings = {
+	vertical: boolean,
+};
+
+export type TerminalSettings = TerminalSettings_Serialize | TerminalSettings_Deserialize;
+
+export type TerminalSettings_Deserialize = {
+	shell: TerminalShell,
+	workingDirectory?: string | null,
+};
+
+export type TerminalSettings_Serialize = {
+	shell: TerminalShell,
+	workingDirectory: string | null,
+};
+
+export type TerminalShell = "powershell" | "cmd";
+
+export type ThemePreference = "system" | "light" | "dark";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

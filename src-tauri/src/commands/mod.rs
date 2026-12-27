@@ -1,4 +1,6 @@
 pub mod probe;
+pub mod settings;
+pub mod window;
 
 use cat_core::{AppError, AppInfo};
 

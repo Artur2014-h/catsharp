@@ -2,7 +2,7 @@
 
 ## 1. Расположение и формат
 
-`%LOCALAPPDATA%\com.catsharp.desktop\settings.json` (через `app_local_data_dir()`), UTF-8 без BOM. Единственный владелец — `cat-core/settings`; frontend читает/меняет только через `bootstrap`/`set_settings`/импорт.
+`%LOCALAPPDATA%\com.catsharp.desktop\settings.json` (через `app_local_data_dir()`), UTF-8 без BOM. Единственный владелец — `cat-core/settings`; frontend читает/меняет через `get_settings`/`set_settings`/импорт. На этапе 2 реализована полная схема v1 ниже; UI меняет `interface.theme` и `interface.language`, остальные поля сохраняются и будут использованы последующими этапами.
 
 Значения по умолчанию ниже — **технические defaults**, если Q явно не устанавливает иное. Q-17 не задаёт значение autosave по умолчанию: временно, до решения пользователя, `autosave.enabled=false` (безопасный режим без неожиданной записи на диск). Это открытый вопрос, а не утверждённое требование.
 
@@ -47,8 +47,8 @@
 | `editor.autosave.intervalSeconds` | целое 5–3600 | Интервал автосохранения |
 | `tabs.vertical` | bool | Вертикальные вкладки (Q-21) |
 | `terminal.shell` | `powershell \| cmd` | Shell терминала (Q-10); путь не настраивается |
-| `terminal.workingDirectory` | string (существующий абсолютный каталог) \| null | null → workspace или домашний каталог |
-| `git.executablePath` | string (абсолютный путь к `.exe`) \| null | null → `git` из PATH |
+| `terminal.workingDirectory` | непустая строка ≤ 1024 символов \| null | null → workspace или домашний каталог; существование/тип каталога проверяются при открытии терминала (этап 7) |
+| `git.executablePath` | непустая строка ≤ 1024 символов \| null | null → `git` из PATH; абсолютный путь и `.exe` проверяются при работе с Git (этап 8) |
 | `keybindings` | объект `commandId → chord` | Переопределения основных команд (Q-22) |
 
 Панели, дерево, вкладки, split-дерево, активные вкладки и геометрия окна — не настройки, а состояние сессии в SQLite (Q-41).

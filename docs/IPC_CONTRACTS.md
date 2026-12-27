@@ -134,7 +134,8 @@ type AppError = {
 
 | Команда | Аргументы → возврат |
 |---|---|
-| `set_settings(settings)` | полная модель → `Settings` (канонизированная) |
+| `get_settings()` | → `Settings` (при повреждённом/будущем файле — defaults в памяти без перезаписи файла) |
+| `set_settings(settings)` | полная модель → `Settings` (канонизированная); валидация и атомарная запись |
 | `import_settings()` | Rust-диалог → `Option<Settings>` |
 | `export_settings()` | Rust save-диалог → `Option<String>` (отображаемый путь) |
 | `select_backup()` | Rust-диалог, проверка архива → `Option<BackupPreview { token, appVersion, createdAt, includes }>` |
@@ -143,7 +144,7 @@ type AppError = {
 
 ## 5. События
 
-- `app:close-requested` (backend → frontend, один раз на запрос закрытия; payload пустой). Причина: перехват `CloseRequested` в Rust, чтобы frontend успел выполнить checkpoint/flush. Frontend отвечает `close_ready()`. Через 10 с backend закрывает окно принудительно; журнал уже на диске.
+- `app:close-requested` (backend → frontend, один раз на запрос закрытия; payload пустой). Причина: перехват `CloseRequested` в Rust, чтобы frontend успел выполнить checkpoint/flush. Frontend отвечает `close_ready()`. Через 10 с backend закрывает окно принудительно; журнал уже на диске. Повторные запросы закрытия во время ожидания игнорируются (новый таймер и повторное событие не создаются); `close_ready` и таймер идемпотентны, побеждает первый сработавший.
 - Других backend→frontend событий нет; настройки/тема применяются по ответу команд, внешние изменения файлов не отслеживаются фоновым watcher'ом (проверка штампа — на фокусе/сохранении).
 
 ## 6. Границы валидации

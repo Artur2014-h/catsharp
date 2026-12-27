@@ -7,13 +7,19 @@ use specta::Type;
 /// Stable error codes shared by the backend, IPC and the frontend.
 ///
 /// Codes are serialized in SCREAMING_SNAKE_CASE and are part of the generated
-/// TypeScript bindings. The full v1 catalogue is added together with the
-/// corresponding modules; Stage 1 defines the envelope and the first codes.
+/// TypeScript bindings. The catalogue grows together with the modules; the
+/// Stage 2 subset covers persistence, settings and window state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
     Internal,
     InvalidArgument,
+    DbError,
+    DbSchemaUnsupported,
+    DbCorrupt,
+    SettingsInvalid,
+    SettingsSchemaUnsupported,
+    SettingsIo,
 }
 
 /// Who is responsible for the failure and how the UI should present it.
@@ -69,6 +75,12 @@ impl AppError {
         Self::system(ErrorCode::Internal)
     }
 
+    /// Logs technical details and returns the given system error code.
+    pub fn system_logged(code: ErrorCode, context: &str, detail: impl fmt::Display) -> Self {
+        tracing::error!(%detail, "{context}");
+        Self::system(code)
+    }
+
     /// Convenience constructor for invalid IPC input.
     pub fn invalid_argument(param: impl Into<String>, reason: impl Into<String>) -> Self {
         Self::user(ErrorCode::InvalidArgument).with_param(param, reason)
@@ -113,5 +125,11 @@ mod tests {
         let json = serde_json::to_string(&error).expect("serialize");
         let restored: AppError = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(error, restored);
+    }
+
+    #[test]
+    fn stage2_codes_use_screaming_snake_case() {
+        let json = serde_json::to_value(ErrorCode::SettingsSchemaUnsupported).expect("serialize");
+        assert_eq!(json, "SETTINGS_SCHEMA_UNSUPPORTED");
     }
 }

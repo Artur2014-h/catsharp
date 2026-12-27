@@ -7,6 +7,9 @@
     "allow-app-info",
     "allow-stage1-channel-spike",
     "allow-stage1-raw-channel",
+    "allow-get-settings",
+    "allow-set-settings",
+    "allow-close-ready",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

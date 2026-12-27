@@ -5,6 +5,9 @@ fn main() {
             "stage1_channel_spike",
             "stage1_raw_channel",
             "stage1_unlisted_probe",
+            "get_settings",
+            "set_settings",
+            "close_ready",
         ]));
 
     if let Err(error) = tauri_build::try_build(attributes) {

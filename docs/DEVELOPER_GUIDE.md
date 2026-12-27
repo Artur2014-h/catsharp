@@ -51,6 +51,7 @@ Windows 10/11 x64, Rust stable (зафиксировать в `rust-toolchain.to
 - Документы в `docs/` — единый согласованный комплект. Изменение контракта/схемы/команды требует синхронного обновления IPC_CONTRACTS, DATABASE/CONFIGURATION, MODULES, SECURITY, TESTING, ROADMAP/RISK_REGISTER и Q_COMPLIANCE (если затрагиваются Q).
 - Открытые вопросы из AUDIT_REPORT.md не «решать молча»: временное поведение явно помечается в CONFIGURATION/ARCHITECTURE.
 - Не заявлять, что документ/функция реализованы, пока кода нет.
+- Версионирование — по `BUILD_AND_RELEASE.md` §6: Pre-release `v0.{stage}.{hotfix}` (semver в метаданных без `v`); версия этапа устанавливается только после его завершения и проверки; переход на `v1.0.0` — только после Stage 15 и отдельного утверждения. Синхронно обновляются `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `tauri.conf.json` и `npm run check:versions`.
 
 ## 8. Локальные команды (после появления каркаса)
 

@@ -1,0 +1,259 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+
+import type { LanguagePreference, ThemePreference } from "../bindings";
+import { useI18n, type MessageKey } from "../i18n";
+
+export type MenuBarProps = {
+  sidebarVisible: boolean;
+  terminalVisible: boolean;
+  theme: ThemePreference;
+  language: LanguagePreference;
+  onToggleSidebar: () => void;
+  onToggleTerminal: () => void;
+  onThemeChange: (theme: ThemePreference) => void;
+  onLanguageChange: (language: LanguagePreference) => void;
+  onShowAbout: () => void;
+};
+
+type MenuId = "file" | "view" | "help";
+const MENU_ORDER: MenuId[] = ["file", "view", "help"];
+const THEMES: ThemePreference[] = ["system", "light", "dark"];
+const LANGUAGES: LanguagePreference[] = ["system", "ru", "en"];
+
+const MENU_LABEL_KEYS: Record<MenuId, MessageKey> = {
+  file: "menu.file",
+  view: "menu.view",
+  help: "menu.help",
+};
+
+function MenuItemButton(props: {
+  checked?: boolean;
+  checkRole?: "menuitemradio" | "menuitemcheckbox";
+  disabled?: boolean;
+  title?: string;
+  onSelect?: () => void;
+  children: ReactNode;
+}) {
+  const { checked, checkRole, disabled, title, onSelect, children } = props;
+  const isCheckable = checked !== undefined;
+  const role = checkRole ?? (isCheckable ? "menuitemradio" : "menuitem");
+  return (
+    <button
+      type="button"
+      role={role}
+      aria-checked={isCheckable ? checked : undefined}
+      disabled={disabled}
+      title={title}
+      className="menu__item"
+      onClick={onSelect}
+    >
+      <span className="menu__check" aria-hidden="true">
+        {checked ? "✓" : ""}
+      </span>
+      <span className="menu__label">{children}</span>
+    </button>
+  );
+}
+
+/** Custom top menu bar (app-owned, themed and localized; no native menu). */
+export function MenuBar(props: MenuBarProps) {
+  const {
+    sidebarVisible,
+    terminalVisible,
+    theme,
+    language,
+    onToggleSidebar,
+    onToggleTerminal,
+    onThemeChange,
+    onLanguageChange,
+    onShowAbout,
+  } = props;
+  const { t } = useI18n();
+  const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const buttonRefs = useRef<Partial<Record<MenuId, HTMLButtonElement | null>>>({});
+
+  const focusTopButton = useCallback((id: MenuId) => {
+    buttonRefs.current[id]?.focus();
+  }, []);
+
+  const closeMenu = useCallback((returnFocusTo?: MenuId) => {
+    setOpenMenu(null);
+    if (returnFocusTo) focusTopButton(returnFocusTo);
+  }, [focusTopButton]);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const firstItem = dropdownRef.current?.querySelector<HTMLElement>(
+      '[role^="menuitem"]:not([disabled])',
+    );
+    firstItem?.focus();
+
+    const onPointerDown = (event: MouseEvent) => {
+      if (barRef.current && !barRef.current.contains(event.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeMenu(openMenu);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [closeMenu, openMenu]);
+
+  const runAndClose = useCallback(
+    (action: () => void) => {
+      const current = openMenu;
+      closeMenu(current ?? undefined);
+      action();
+    },
+    [closeMenu, openMenu],
+  );
+
+  const handleTopKeyDown = (event: KeyboardEvent<HTMLButtonElement>, id: MenuId) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setOpenMenu(id);
+    } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      const index = MENU_ORDER.indexOf(id);
+      const delta = event.key === "ArrowRight" ? 1 : -1;
+      const next = MENU_ORDER[(index + delta + MENU_ORDER.length) % MENU_ORDER.length];
+      if (next) {
+        setOpenMenu(null);
+        focusTopButton(next);
+      }
+    }
+  };
+
+  const handleDropdownKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Tab") {
+      setOpenMenu(null);
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const items = Array.from(
+      dropdownRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? [],
+    );
+    if (items.length === 0) return;
+    event.preventDefault();
+    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+    let nextIndex = 0;
+    if (event.key === "End") nextIndex = items.length - 1;
+    else if (event.key === "ArrowDown") nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length;
+    else if (event.key === "ArrowUp") nextIndex = currentIndex <= 0 ? items.length - 1 : currentIndex - 1;
+    items[nextIndex]?.focus();
+  };
+
+  const topMenus = useMemo(
+    () =>
+      MENU_ORDER.map((id) => (
+        <div className="menu" key={id}>
+          <button
+            type="button"
+            role="menuitem"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === id}
+            className={`menubar__button${openMenu === id ? " menubar__button--open" : ""}`}
+            ref={(element) => {
+              buttonRefs.current[id] = element;
+            }}
+            onClick={() => setOpenMenu((current) => (current === id ? null : id))}
+            onKeyDown={(event) => handleTopKeyDown(event, id)}
+          >
+            {t(MENU_LABEL_KEYS[id])}
+          </button>
+        </div>
+      )),
+    // `openMenu` and `t` are the only changing inputs for this small static list.
+    [openMenu, t],
+  );
+
+  return (
+    <div className="menubar" role="menubar" aria-label={t("menu.aria")} ref={barRef}>
+      <span className="menubar__brand" aria-hidden="true">
+        {t("app.name")}
+      </span>
+      {topMenus}
+
+      {openMenu ? (
+        <div
+          className="menu__dropdown"
+          role="menu"
+          aria-label={t(MENU_LABEL_KEYS[openMenu])}
+          ref={dropdownRef}
+          onKeyDown={handleDropdownKeyDown}
+        >
+          {openMenu === "file" ? (
+            <>
+              <MenuItemButton disabled title={t("menu.comingSoon")}>
+                {t("menu.file.new")}
+              </MenuItemButton>
+              <MenuItemButton disabled title={t("menu.comingSoon")}>
+                {t("menu.file.open")}
+              </MenuItemButton>
+              <MenuItemButton disabled title={t("menu.comingSoon")}>
+                {t("menu.file.save")}
+              </MenuItemButton>
+            </>
+          ) : null}
+
+          {openMenu === "view" ? (
+            <>
+              <MenuItemButton
+                checked={sidebarVisible}
+                checkRole="menuitemcheckbox"
+                onSelect={() => runAndClose(onToggleSidebar)}
+              >
+                {t("menu.view.sidebar")}
+              </MenuItemButton>
+              <MenuItemButton
+                checked={terminalVisible}
+                checkRole="menuitemcheckbox"
+                onSelect={() => runAndClose(onToggleTerminal)}
+              >
+                {t("menu.view.terminal")}
+              </MenuItemButton>
+              <div className="menu__separator" role="separator" />
+              <div className="menu__group-label">{t("menu.view.theme")}</div>
+              {THEMES.map((option) => (
+                <MenuItemButton
+                  key={option}
+                  checked={theme === option}
+                  onSelect={() => runAndClose(() => onThemeChange(option))}
+                >
+                  {t(`theme.${option}`)}
+                </MenuItemButton>
+              ))}
+              <div className="menu__separator" role="separator" />
+              <div className="menu__group-label">{t("menu.view.language")}</div>
+              {LANGUAGES.map((option) => (
+                <MenuItemButton
+                  key={option}
+                  checked={language === option}
+                  onSelect={() => runAndClose(() => onLanguageChange(option))}
+                >
+                  {t(`language.${option}`)}
+                </MenuItemButton>
+              ))}
+            </>
+          ) : null}
+
+          {openMenu === "help" ? (
+            <MenuItemButton onSelect={() => runAndClose(onShowAbout)}>
+              {t("menu.help.about")}
+            </MenuItemButton>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

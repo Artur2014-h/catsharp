@@ -1,50 +1,40 @@
-import { useEffect, useState } from "react";
-
+import { AppShell } from "./components/AppShell";
 import { Stage1Probe } from "./components/Stage1Probe";
-import { CodeMirrorEditor } from "./features/editor/CodeMirrorEditor";
-import { getAppInfo } from "./services/app";
-import type { AppInfo } from "./bindings";
+import { ToastProvider } from "./components/Toast";
+import { useCloseHandshake } from "./features/session/useCloseHandshake";
+import { useResolvedTheme } from "./features/themes/useResolvedTheme";
+import { I18nProvider } from "./i18n";
+import { SettingsProvider, useSettings } from "./stores/settings";
+
+/**
+ * Applies the resolved theme (including live system theme changes) and
+ * subscribes to the backend safe-close handshake. Renders no UI itself.
+ */
+function RuntimeBridge() {
+  const { settings } = useSettings();
+  useResolvedTheme(settings.interface.theme);
+  useCloseHandshake();
+  return null;
+}
+
+function stage1ProbeEnabled(): boolean {
+  return typeof window !== "undefined" && new URLSearchParams(window.location.search).has("stage1Probe");
+}
 
 export default function App() {
-  const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void getAppInfo()
-      .then((info) => {
-        if (!cancelled) setAppInfo(info);
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) setLoadError(error instanceof Error ? error.message : "IPC failed");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   return (
-    <div className="stage1-shell">
-      <header className="stage1-header">
-        <h1>cat#</h1>
-        <span>Stage 1 — project foundation</span>
-        <span className="stage1-version">
-          {appInfo ? `v${appInfo.version}` : loadError ? "IPC unavailable" : "connecting…"}
-        </span>
-      </header>
-
-      <main className="stage1-main">
-        <section className="stage1-editor-card" aria-label="Editor foundation">
-          <h2>CodeMirror 6 foundation</h2>
-          <p className="stage1-hint">
-            Minimal CodeMirror integration only. Languages, completion, tabs and the full editor
-            arrive in later roadmap stages.
-          </p>
-          <CodeMirrorEditor />
-        </section>
-
-        <Stage1Probe />
-      </main>
-    </div>
+    <SettingsProvider>
+      <I18nProvider>
+        <ToastProvider>
+          <RuntimeBridge />
+          <AppShell />
+          {stage1ProbeEnabled() ? (
+            <div className="dev-probe-overlay">
+              <Stage1Probe />
+            </div>
+          ) : null}
+        </ToastProvider>
+      </I18nProvider>
+    </SettingsProvider>
   );
 }

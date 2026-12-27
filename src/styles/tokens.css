@@ -1,0 +1,157 @@
+/* cat# design tokens. Every component style references these variables. */
+
+:root {
+  color-scheme: light;
+
+  --color-bg-app: #f0f1f3;
+  --color-bg-surface: #ffffff;
+  --color-bg-subtle: #f7f8fa;
+  --color-bg-sidebar: #f3f4f6;
+  --color-bg-menubar: #f7f8fa;
+  --color-bg-toolbar: #f7f8fa;
+  --color-bg-statusbar: #e8ebef;
+  --color-bg-terminal: #fbfbfc;
+  --color-bg-hover: #e7ebf0;
+  --color-bg-active: #d9e0e8;
+  --color-bg-selected: #cfe3fa;
+  --color-bg-disabled: #eef0f2;
+  --color-text: #1f2328;
+  --color-text-secondary: #55606b;
+  --color-text-muted: #78838e;
+  --color-text-disabled: #a2aab2;
+  --color-border: #d4d8dd;
+  --color-border-strong: #b6bdc6;
+  --color-accent: #0067c0;
+  --color-accent-hover: #005a9e;
+  --color-accent-text: #ffffff;
+  --color-focus: #005fb8;
+  --color-success: #0f7b3e;
+  --color-success-bg: #e6f4ea;
+  --color-warning: #8a5a00;
+  --color-warning-bg: #fff4d6;
+  --color-error: #b42318;
+  --color-error-bg: #fdeceb;
+  --color-info: #0067c0;
+  --color-info-bg: #e8f2fc;
+  --color-backdrop: rgba(20, 24, 28, 0.32);
+  --shadow-menu: 0 4px 14px rgba(20, 24, 28, 0.18);
+  --shadow-modal: 0 12px 32px rgba(20, 24, 28, 0.24);
+  --shadow-toast: 0 4px 14px rgba(20, 24, 28, 0.18);
+
+  --font-family-ui: "Segoe UI", "Segoe UI Variable", system-ui, sans-serif;
+  --font-family-mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+  --font-size-xs: 11px;
+  --font-size-sm: 12px;
+  --font-size-md: 13px;
+  --font-size-lg: 15px;
+  --font-size-xl: 18px;
+  --font-weight-regular: 400;
+  --font-weight-semibold: 600;
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.45;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-round: 999px;
+
+  --control-height-sm: 24px;
+  --control-height-md: 28px;
+  --control-height-lg: 32px;
+
+  --menubar-height: 30px;
+  --toolbar-height: 36px;
+  --statusbar-height: 24px;
+  --sidebar-width: 260px;
+  --terminal-height: 200px;
+
+  --duration-fast: 80ms;
+
+  --z-menu: 100;
+  --z-modal: 1000;
+  --z-toast: 1100;
+  --z-probe: 1200;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-bg-app: #1e1f22;
+  --color-bg-surface: #2b2d30;
+  --color-bg-subtle: #24262a;
+  --color-bg-sidebar: #25272b;
+  --color-bg-menubar: #2b2d30;
+  --color-bg-toolbar: #2b2d30;
+  --color-bg-statusbar: #1f2124;
+  --color-bg-terminal: #232528;
+  --color-bg-hover: #3a3d42;
+  --color-bg-active: #464b52;
+  --color-bg-selected: #2f4a6b;
+  --color-bg-disabled: #2f3236;
+  --color-text: #e6edf3;
+  --color-text-secondary: #b5bfca;
+  --color-text-muted: #8b95a1;
+  --color-text-disabled: #626b75;
+  --color-border: #454a52;
+  --color-border-strong: #5c646e;
+  --color-accent: #4aa3ff;
+  --color-accent-hover: #6ab4ff;
+  --color-accent-text: #0b1b2a;
+  --color-focus: #7cbcff;
+  --color-success: #4cc38a;
+  --color-success-bg: #1f3a2c;
+  --color-warning: #e2b203;
+  --color-warning-bg: #3d3420;
+  --color-error: #ff7b72;
+  --color-error-bg: #442426;
+  --color-info: #6cb6ff;
+  --color-info-bg: #1f344a;
+  --color-backdrop: rgba(0, 0, 0, 0.55);
+  --shadow-menu: 0 4px 14px rgba(0, 0, 0, 0.45);
+  --shadow-modal: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --shadow-toast: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+/* Avoid a light flash before React applies the resolved system theme. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
+    --color-bg-app: #1e1f22;
+    --color-bg-surface: #2b2d30;
+    --color-bg-subtle: #24262a;
+    --color-bg-sidebar: #25272b;
+    --color-bg-menubar: #2b2d30;
+    --color-bg-toolbar: #2b2d30;
+    --color-bg-statusbar: #1f2124;
+    --color-bg-terminal: #232528;
+    --color-bg-hover: #3a3d42;
+    --color-bg-active: #464b52;
+    --color-bg-selected: #2f4a6b;
+    --color-bg-disabled: #2f3236;
+    --color-text: #e6edf3;
+    --color-text-secondary: #b5bfca;
+    --color-text-muted: #8b95a1;
+    --color-text-disabled: #626b75;
+    --color-border: #454a52;
+    --color-border-strong: #5c646e;
+    --color-accent: #4aa3ff;
+    --color-accent-hover: #6ab4ff;
+    --color-accent-text: #0b1b2a;
+    --color-focus: #7cbcff;
+    --color-success: #4cc38a;
+    --color-success-bg: #1f3a2c;
+    --color-warning: #e2b203;
+    --color-warning-bg: #3d3420;
+    --color-error: #ff7b72;
+    --color-error-bg: #442426;
+    --color-info: #6cb6ff;
+    --color-info-bg: #1f344a;
+  }
+}
