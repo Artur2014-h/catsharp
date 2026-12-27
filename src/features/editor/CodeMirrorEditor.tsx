@@ -3,13 +3,6 @@ import { minimalSetup } from "codemirror";
 import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 
-const INITIAL_DOCUMENT = `// cat# — Stage 1 foundation
-// Edit this text to verify the CodeMirror integration.
-fn main() {
-    println!("Hello from cat#");
-}
-`;
-
 // Minimal theme bridge: CodeMirror surfaces follow the application CSS tokens.
 // Full syntax highlight themes arrive with the editor stages.
 const catTheme = EditorView.theme({
@@ -39,29 +32,64 @@ const catTheme = EditorView.theme({
   "&.cm-focused": { outline: "none" },
 });
 
+export type CodeMirrorEditorProps = {
+  /** Opaque document identity; changing it recreates the editor buffer. */
+  docKey?: string;
+  /** Incremented by the document store when the buffer must be replaced. */
+  revision?: number;
+  initialText?: string;
+  readOnly?: boolean;
+  ariaLabel?: string;
+  onChange?: (text: string) => void;
+};
+
 /**
- * Minimal CodeMirror 6 integration.
- * The full editor controller (languages, tabs, panes, search) is Stage 4.
+ * Reused CodeMirror 6 host. It only edits the plain-text buffer; file I/O,
+ * encoding/EOL and dirty tracking belong to the Documents store/backend.
  */
-export function CodeMirrorEditor() {
+export function CodeMirrorEditor({
+  docKey = "initial",
+  revision = 0,
+  initialText = "",
+  readOnly = false,
+  ariaLabel,
+  onChange,
+}: CodeMirrorEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
+    const extensions = [
+      minimalSetup,
+      lineNumbers(),
+      EditorView.lineWrapping,
+      catTheme,
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) {
+          onChangeRef.current?.(update.state.doc.toString());
+        }
+      }),
+    ];
+    if (ariaLabel) {
+      extensions.push(EditorView.contentAttributes.of({ "aria-label": ariaLabel }));
+    }
+    if (readOnly) {
+      extensions.push(EditorState.readOnly.of(true), EditorView.editable.of(false));
+    }
+
     const view = new EditorView({
       parent: host,
-      state: EditorState.create({
-        doc: INITIAL_DOCUMENT,
-        extensions: [minimalSetup, lineNumbers(), EditorView.lineWrapping, catTheme],
-      }),
+      state: EditorState.create({ doc: initialText, extensions }),
     });
 
     return () => {
       view.destroy();
     };
-  }, []);
+  }, [ariaLabel, docKey, initialText, readOnly, revision]);
 
   return <div ref={hostRef} className="stage1-editor" data-testid="codemirror-host" />;
 }

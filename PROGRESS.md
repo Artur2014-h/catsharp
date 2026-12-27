@@ -2,25 +2,100 @@
 
 Обновлено: 2026-12-27
 Текущая рабочая директория: `C:\Users\arthu\Desktop\catsharp`
-Текущая версия: **v0.2.0** (semver в метаданных: `0.2.0`; Pre-release `v0.{stage}.{hotfix}`, Stage 2 завершён, исправлений `0`)
+Текущая версия: **v0.3.0** (semver в метаданных: `0.3.0`; Pre-release `v0.{stage}.{hotfix}`, Stage 3 завершён, исправлений `0`)
 
 ## Текущий этап Roadmap
 
 **Этап 1 «Подготовка проекта» — ЗАВЕРШЁН (14/14 задач, 100% этапа).**
 **Этап 2 «Базовое окно и интерфейс» — ЗАВЕРШЁН (20/20 задач, 100% этапа).**
-**Этап 3 «WinFs и файловая подсистема» — НЕ НАЧАТ.**
+**Этап 3 «WinFs и файловая подсистема» — ЗАВЕРШЁН (18/18 задач, 100% этапа).**
 
-Общий прогресс Roadmap: **2/15 этапов завершено (13,3%)** — считается по полностью завершённым и проверенным этапам.
+Общий прогресс Roadmap: **3/15 этапов завершено (20,0%)** — считается по полностью завершённым и проверенным этапам.
+Следующий этап — **Этап 4 «Редактор документов»**; не начат (ожидает отдельного разрешения пользователя).
 
 ---
 
 ## Версионирование (утверждено 2026-12-27)
 
 - Введена схема Pre-release `v0.{stage}.{hotfix}` до первого стабильного релиза; после утверждённого первого релиза — `v1.0.0`, далее `v1.{release}.{hotfix}`. Переход на Release не автоматический: только после Stage 15 и отдельного подтверждения. Полное описание — `docs/BUILD_AND_RELEASE.md` §6.
-- Текущая версия после Stage 2: **`v0.2.0`**; в `package.json`, `package-lock.json`, workspace `Cargo.toml`, `Cargo.lock`, `tauri.conf.json` хранится semver `0.2.0` (без `v`), отображаемый тег/строка версии/About — `v0.2.0`.
-- Изменены: `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock` (через Cargo), `src-tauri/tauri.conf.json`, `src/components/AppShell.tsx` (отображение с префиксом `v`), `src/App.test.tsx`, `docs/BUILD_AND_RELEASE.md`, `docs/DEVELOPER_GUIDE.md`, `docs/ROADMAP.md`, `README.md`, `PROGRESS.md`.
-- Stage 3 не начат; версия `v0.3.0` будет установлена только после его завершения.
-- Проверки версионирования: `npm run verify:stage1` — OK (typecheck, 34/34 frontend-теста, build, bindings, versions `0.2.0`, cargo check/test 33/33, fmt); `npx tauri build --debug --no-bundle` — OK; PE-версия `catsharp.exe` = `0.2.0`; runtime UI показывает `Version v0.2.0` в строке состояния и About; приложение закрывается штатно.
+- После Stage 2 (история): **`v0.2.0`**; в `package.json`, `package-lock.json`, workspace `Cargo.toml`, `Cargo.lock`, `tauri.conf.json` хранился semver `0.2.0` (без `v`), отображаемый тег/строка версии/About — `v0.2.0`.
+- После Stage 3: **`v0.3.0`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock` (через Cargo), `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура версии), `docs/BUILD_AND_RELEASE.md`, `docs/ROADMAP.md`, `README.md`, `PROGRESS.md`.
+- Stage 3 завершён 2026-12-27; `v0.3.0` установлена только после выполнения всех критериев и проверок Stage 3. Stage 4 не начат; версия `v0.4.0` — только после его завершения.
+- Проверки версионирования Stage 3: `npm run verify:stage1` — OK (typecheck; 51/51 frontend-тестов в 8 файлах; build; bindings актуальны; versions `0.3.0`; cargo check; 50/50 Rust-тестов; fmt); `cargo clippy --workspace --all-targets -- -D warnings` — OK; `npx tauri build --debug --no-bundle` — OK (`target/debug/catsharp.exe`, 0.3.0); runtime CDP smoke и Stage 1 probes 7/7 — OK; приложение закрывается штатно.
+
+---
+
+## Этап 3 — WinFs и файловая подсистема (ЗАВЕРШЁН 2026-12-27)
+
+### Выполненные задачи (18/18)
+
+- [x] Инвентаризация проекта и архитектурных документов; сохранение функциональности Stage 1–2; никаких Git-операций/коммитов; изменения только в рабочем дереве.
+- [x] `cat-core::path`: лексическая валидация `RelPath`/`LeafName` — запрет пустых компонентов, `.`/`..`, абсолютных/rooted/drive/UNC/device/extended-путей, ADS (`:`), управляющих и запрещённых символов, завершающих точки/пробела, зарезервированных имён DOS (`CON`, `PRN`, `AUX`, `NUL`, `COM1–9`, `LPT1–9`, включая расширения и superscript-цифры); `/` и `\` как разделители, канонический `/`, без Unicode-нормализации; 7 unit-тестов.
+- [x] `cat-core::winfs`: handle-based слой Windows — root handle (`CreateFileW` + `FILE_FLAG_OPEN_REPARSE_POINT`, `FILE_FLAG_BACKUP_SEMANTICS`), покомпонентный обход через `NtCreateFile` с `RootDirectory`/`OBJ_DONT_REPARSE`/`FILE_OPEN_REPARSE_POINT`, проверка `FILE_ATTRIBUTE_REPARSE_POINT` на каждом компоненте; list/stat/create/rename/copy/move/delete/save только относительно handle; reparse/junction отвергаются; UNC/ADS/устройства отклоняются лексически; длинные пути — NT/handle-вызовами.
+- [x] Чтение/запись: `FileStamp { fileId (volume serial + file index), size, mtimeMs, sha256 }` считается backend'ом из handle; UTF-8 / UTF-8 BOM / UTF-16 LE/BE BOM; CRLF/CR→LF в памяти с сохранением `eol`; бинарные (NUL) → `BINARY_FILE`; неподдерживаемые кодировки → `UNSUPPORTED_ENCODING`; лимит 32 МиБ до чтения, порог 4 МиБ для подтверждения.
+- [x] Атомарное сохранение: цель открывается с `FILE_SHARE_READ|FILE_SHARE_DELETE` (без `FILE_SHARE_WRITE`), сверка базового штампа реестра, конфликт → `DOCUMENT_CHANGED_ON_DISK` без записи; временный файл в том же каталоге через handle, копирование DACL исходника (`GetSecurityInfo`/`SetSecurityInfo`), запись, `FlushFileBuffers`, атомарная замена `FileRenameInformationEx` (`REPLACE_IF_EXISTS|POSIX_SEMANTICS`); при ошибке оригинал не меняется, временный файл удаляется; `force=true` только по явному выбору.
+- [x] Copy/move/rename/delete: overwrite запрещён (`ALREADY_EXISTS`), move/copy в себя отвергаются; recycle bin через `SHFileOperationW(FOF_ALLOWUNDO)` после handle-проверки (reparse не допускается, без безвозвратного fallback); `CROSS_VOLUME_UNSUPPORTED` для другого тома.
+- [x] `cat-core::files::FileService`: единое состояние под мьютексом — workspace root handle/display path, реестр документов (`docId` UUID; workspace/external/untitled; base stamp; дедупликация workspace по пути без регистра и external по file id; синхронизация путей при rename/move/delete/open), grants (UUID, TTL 15 минут, одноразовые, `GRANT_CONSUMED` при повторе, `GRANT_NOT_FOUND` для неизвестных; `grant_stat` не потребляет), `grant_read_text`, asset-scope (workspace — каталог документа, external — родительский каталог, untitled — корень workspace или 404) и whitelist `png/jpg/jpeg/gif/webp/bmp`; 10 интеграционных тестов на Windows.
+- [x] 21 новая Tauri-команда (`workspace_pick/close/list/stat/create/rename/copy/move/delete`, `documents_pick_files`, `documents_pick_for_compare`, `grant_stat`, `document_open_workspace`, `document_open_grant`, `document_create_untitled`, `document_load`, `document_save`, `document_save_as`, `document_check_stamp`, `document_close`, `grant_read_text`): все async, I/O в `spawn_blocking`, нативные диалоги только из Rust (`tauri-plugin-dialog`), плагин не добавлен в capabilities; `build.rs` `AppManifest::commands` и `capabilities/main.json` дополнены явными `allow-*`; `src/bindings.ts` перегенерирован.
+- [x] Безопасный `cat-asset`: `GET http://cat-asset.localhost/doc/<docId>/<percent-encoded relative path>`; не-GET → 405; путь декодируется ровно один раз и валидируется как `RelPath`; неизвестный/закрытый `docId`, untitled без workspace, SVG/иные расширения, reparse, traversal → 404/403/413/500; MIME только растровый whitelist; заголовки `Content-Type`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Content-Security-Policy: default-src 'none'`; CSP/capabilities не ослаблены, `assetProtocol` отключён. Статический `/stage1/pixel.png` сохранён только для dev-зонда `?stage1Probe=1` (не читает ФС).
+- [x] Каталог ошибок: добавлены `NO_WORKSPACE`, `DIALOG_FAILED`, `FILE_IDENTITY_CHANGED`, `INVALID_PATH`, `INVALID_NAME`, `PATH_OUTSIDE_SCOPE`, `NOT_FOUND`, `ALREADY_EXISTS`, `IS_DIRECTORY`, `NOT_A_DIRECTORY`, `REPARSE_POINT_UNSUPPORTED`, `FILE_TOO_LARGE`, `BINARY_FILE`, `UNSUPPORTED_ENCODING`, `DOCUMENT_CHANGED_ON_DISK`, `DOCUMENT_LOCKED`, `ACCESS_DENIED`, `FS_IO`, `TRASH_FAILED`, `CROSS_VOLUME_UNSUPPORTED`, `DOCUMENT_NOT_FOUND`, `GRANT_NOT_FOUND`, `GRANT_CONSUMED`, `DOCUMENT_IO`; полные `Record<ErrorCode, string>` в EN/RU и `formatError` (system → код + отсылка к журналу).
+- [x] Frontend services `src/services/files.ts`: только типизированные `commands.*` + `toAppError`; renderer передаёт лишь `relPath`/`newName`/`parentRel`/`destDirRel`/`docId`/`grantId`; абсолютные пути от renderer не принимаются.
+- [x] `DocumentsProvider` (`src/stores/documents.tsx`): стартовый untitled-документ, один активный документ, dirty-отслеживание по базовому тексту, stat перед открытием (large >4 МиБ — подтверждение; binary/reparse/dir отклоняются до чтения), Save/Save As (untitled → нативный диалог; отмена → без изменений), конфликт `DOCUMENT_CHANGED_ON_DISK` → модалка «Перезаписать / Перечитать / Отмена» без автоповторов, подтверждение отказа от несохранённых правок, Reload, Close, проверка штампа на `window.focus` (предупреждение без повторов), синхронизация метаданных при rename/move/delete/закрытии workspace.
+- [x] Переиспользован существующий `CodeMirrorEditor`: пропсы `docKey`/`revision`/`initialText`/`readOnly`/`ariaLabel`/`onChange`, без второго редактора; `.txt` и другие текстовые файлы открываются через общий pipeline; язык/подсветка/вкладки не добавлялись (Stage 4).
+- [x] `FileTree` в существующей боковой панели: открытие/закрытие папки, корень и кнопки Refresh/Close Folder; ленивая загрузка только раскрытых каталогов, состояния loading/empty/error+Retry; различение dir/file/reparse; выбор, открытие двойным кликом/Enter/кнопкой; операции New File/New Folder/Open/Rename/Copy/Move/Delete через модалки с inline-ошибками; подтверждение удаления; обновление затронутых каталогов и обратные вызовы для редактора; RU/EN; ARIA `tree/treeitem` (`aria-level`, `aria-expanded`, `aria-selected`, roving `tabIndex`, `aria-label`), клавиши ArrowUp/Down/Left/Right, Home/End, Enter, Space, F2, Delete.
+- [x] Оболочка: File-меню (New/Open/Save/Save As/Close) активировано; заголовок редактора показывает имя, dirty-маркер, путь, кодировку/EOL/read-only и кнопки действий; пустое состояние редактора с New/Open; стили только на CSS-токенах (без hardcoded-цветов); Stage 2 layout/темы/закрытие не изменены функционально.
+- [x] Тесты: Rust 50/50 (было 33: +7 path +10 files в `cat-core` = 47, `cat-desktop` 3) — реальные временные каталоги Windows, junction через `mklink /J`, атаки traversal/abs/UNC/ADS/reserved, reparse-отказ для всех операций и ассетов, save/conflict/force/encodings, recycle bin, grants, asset scope; Frontend 51/51 в 8 файлах (было 34: +8 FileTree, +7 App Stage 3, +2 i18n/ошибки) — lazy tree, loading/empty/error, клавиатура/ARIA, CRUD-модалки и inline-ошибки, RU/EN, реальная транзакция CodeMirror, конфликт/перезагрузка/большой файл/бинарный файл/focus-предупреждение/discard-подтверждение.
+- [x] Документация: обновлены `PROGRESS.md`, `docs/ROADMAP.md`, `docs/IPC_CONTRACTS.md`, `docs/SECURITY.md`, `docs/ARCHITECTURE.md`, `docs/MODULES.md`, `docs/DATABASE.md`, `docs/PROJECT_STRUCTURE.md`, `docs/RISK_REGISTER.md`, `docs/BUILD_AND_RELEASE.md`, `README.md`; версия `0.3.0`/`v0.3.0` синхронизирована.
+
+### Проверки Stage 3 (финальные, после bump до 0.3.0)
+
+| Проверка | Результат |
+|---|---|
+| `npm run typecheck` | OK |
+| `npm run test` (Vitest 5.1.2, jsdom) | OK: 8 файлов, 51/51 тест |
+| `npm run build` | OK; предупреждение Vite о chunk >500 kB (React+CodeMirror) — прежнее, не блокирует |
+| `npm run check:bindings` | OK, `src/bindings.ts` актуален |
+| `npm run check:versions` | OK: `versions match: 0.3.0` |
+| `cargo check --workspace --all-targets` | OK, без предупреждений |
+| `cargo test --workspace` | OK: 50/50 (`cat-core` 47, `cat-desktop` 3) |
+| `cargo fmt --all -- --check` | OK |
+| `cargo clippy --workspace --all-targets -- -D warnings` | OK |
+| `npm run verify:stage1` (полный набор) | OK |
+| `npx tauri build --debug --no-bundle` | OK: `target/debug/catsharp.exe` (0.3.0) |
+| Runtime CDP smoke (embedded debug) | OK: стартовый `Untitled 1` создан; версия `v0.3.0`; `workspace_list("")` → `NO_WORKSPACE`; `workspace_list("../secret")` и `workspace_stat("C:/Windows/win.ini")` → `INVALID_PATH`; `workspace_delete("")` → `INVALID_PATH`; `grant_stat(unknown)` → `GRANT_NOT_FOUND`; `document_load(missing)` → `DOCUMENT_NOT_FOUND`; `document_create_untitled` → OK, `document_save` для untitled → `INVALID_ARGUMENT`, `document_close` → OK; `plugin:dialog\\|open` отклонён ACL; `stage1_unlisted_probe` отклонён ACL; inline script заблокирован CSP; `cat-asset /stage1/pixel.png` загружен (1×1), `/doc/unknown/pic.png` не загружен (404); закрытие через WM_CLOSE штатное |
+| Stage 1 regression (embedded, `?stage1Probe=1`) | OK: 7/7 probes (typed IPC `cat# 0.3.0`, typed channel, raw channel, unknown command, unlisted command ACL, CSP inline script, cat-asset image) |
+| Windows security tests | OK: `path::tests` (7) + `files::tests` (10) реально выполнены на Windows с временными каталогами (`%TEMP%`), включая junction (`mklink /J`), reparse-отказ во всех операциях/ассетах, попытки traversal/ABS/UNC/ADS/device/reserved имён, конфликт штампа и `force`, recycle bin |
+
+### Ошибки, обнаруженные в Stage 3, и исправления
+
+1. **`NtSetInformationFile(FileRenameInformation)` возвращал `STATUS_INVALID_PARAMETER`** — в `FileNameLength` передавалось число UTF-16 code units вместо байтов; исправлено на `name.len() * 2`, буфер дополнен до `sizeof(FILE_RENAME_INFORMATION) + bytes`.
+2. **Rename с `RootDirectory` падал с `STATUS_SHARING_VIOLATION`** — каталоги открывались с `DELETE`/`WRITE_DAC`/`READ_CONTROL`/`FILE_DELETE_CHILD`, и внутреннее открытие целевого каталога ядром конфликтовало с нашим handle. Введён `DIR_ACCESS` (list/add file/add subdir/traverse/read attributes/synchronize); после этого работают move между каталогами и атомарная замена в корне/подкаталогах.
+3. **Замена открытой цели сохранения возвращала `STATUS_ACCESS_DENIED`** — переведено на `FileRenameInformationEx` с `FILE_RENAME_REPLACE_IF_EXISTS \| FILE_RENAME_POSIX_SEMANTICS`, что позволяет атомарно заменить файл, пока удерживается проверяющий handle.
+4. **Корень/родитель, выбранные через junction, открывались «сквозь» ссылку** — добавлен `FILE_FLAG_OPEN_REPARSE_POINT` при открытии корня/родителя; теперь выбор junction в качестве workspace/родителя отклоняется `REPARSE_POINT_UNSUPPORTED`.
+5. **Specta отказался экспортировать 64-битные целые** (`u64`/`i64`) — `FileStamp.size/mtimeMs` и `FileStat.size` переведены на `f64` (JS-safe точные целые) с `#[specta(type = specta_typescript::Number)]`, чтобы bindings содержали обычный `number`, а не `number | null`.
+6. **Clippy (`-D warnings`)**: убраны лишние closure/`?`/`vec!`, заменены `chunks_exact(2)`/`% 2` на `as_chunks::<2>()`/`is_multiple_of`, лишние касты.
+7. **`Modal` перезапускал focus-lifecycle при каждом ререндере родителя** (inline `onClose` в зависимостях эффекта) — `onClose` читается через ref, эффект зависит только от `open`; ввод в файловых диалогах не теряет фокус.
+8. **Тесты/UX**: двойной клик по файлу теперь также выбирает строку (как в браузере после click); в тестах учтены асинхронное окно `busy` после закрытия модалки и несколько кнопок «New File» (разные toolbar'ы); `services/files` замокированы в App-тестах, т.к. стартовый untitled вызывает реальную команду.
+
+### Новые/изменённые/удалённые файлы Stage 3
+
+- **Rust core:** новые `crates/cat-core/src/path.rs`, `winfs.rs`, `files.rs`; изменены `crates/cat-core/src/error.rs`, `lib.rs`, `crates/cat-core/Cargo.toml`; workspace `Cargo.toml` (зависимости `uuid`, `sha2`, `percent-encoding`, `tauri-plugin-dialog`, `windows`, фичи; версия `0.3.0`); `Cargo.lock` (новые зависимости и версии workspace-крейтов `0.3.0`).
+- **Tauri:** новый `src-tauri/src/commands/files.rs`; изменены `src-tauri/src/commands/mod.rs`, `state.rs`, `lib.rs` (регистрация 21 команды, `tauri_plugin_dialog::init()`, новый `cat-asset` handler), `src-tauri/build.rs`, `src-tauri/capabilities/main.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` (0.3.0); авто-генерированные `src-tauri/permissions/autogenerated/**` и `src-tauri/gen/schemas/**` обновлены сборкой.
+- **Frontend:** новые `src/services/files.ts`, `src/stores/documents.tsx`, `src/features/files/FileTree.tsx`, `src/features/files/FileTree.test.tsx`; изменены `src/App.tsx`, `src/App.test.tsx`, `src/components/AppShell.tsx`, `MenuBar.tsx`, `Modal.tsx`, `src/features/editor/CodeMirrorEditor.tsx`, `src/i18n/en.ts`, `ru.ts`, `index.tsx`, `i18n.test.ts`, `src/styles/layout.css`, `components.css`, `src/bindings.ts` (перегенерирован).
+- **Документация/метаданные:** `PROGRESS.md`, `docs/{ROADMAP,IPC_CONTRACTS,SECURITY,ARCHITECTURE,MODULES,DATABASE,PROJECT_STRUCTURE,RISK_REGISTER,BUILD_AND_RELEASE}.md`, `README.md`, `package.json`, `package-lock.json`.
+- **Удалено:** файлов проекта не удалялось. Стаб `cat-asset` заменён реальным обработчиком (статический 1×1 PNG для `/stage1/pixel.png` сохранён внутри нового handler'а). Временные smoke-скрипты вне репозитория удалены после проверки.
+
+### Оставшиеся ограничения/риски Stage 3
+
+- Один активный документ в редакторе: вкладки, split-panes, выбор языка/подсветка — Stage 4. При multi-select `documents_pick_files` UI открывает первый файл; остальные выданные grants истекают неиспользованными.
+- Реестр документов, workspace и grants живут в памяти backend в пределах сессии; персистентность `documents`/`workspace_state`/`session_tabs` и журнал черновиков (`draftId`, autosave, восстановление) — Stage 5. `draftId` в `document_save*` принимается, но на Stage 3 не используется.
+- `documents_pick_for_compare`/`grant_read_text` и UI сравнения файлов появятся на Stage 9; backend-контракт и сервисные обёртки готовы.
+- `cat-asset` защищён и покрыт тестами на уровне сервиса/registry, но реальный потребитель (Markdown preview) — Stage 10; в runtime проверены маршрутизация, статический dev-asset и отказ для неизвестного `docId`.
+- Удаление в корзину: между handle-проверкой и вызовом `SHFileOperationW` остаётся узкое TOCTOU-окно (принятый остаточный риск O-03); безвозвратное удаление и fallback не выполняются.
+- Абсолютный путь, выбранный в системном диалоге, открывается `CreateFileW`; `FILE_FLAG_OPEN_REPARSE_POINT` проверяет конечный компонент (корень/родителя). Промежуточные каталоги выше выбранного пути разрешает ОС; восстановление путей из БД с проверкой каждого компонента — Stage 5.
+- Copy/Move в UI спрашивают workspace-relative папку назначения текстовым полем (backend валидирует `RelPath`); drag&drop и выбор папки назначения через дерево не входят в Stage 3. Rename/move/delete внешних документов вне приложения не отслеживаются (проверка штампа — на фокусе/сохранении).
+- UI приложения в runtime-среде с русской локалью ОС; EN-локализация проверена Vitest-тестами. Системные диалоги выбора файлов/папок идут на языке ОС (Q-40); интерактивное открытие нативных диалогов не автоматизировалось в CDP-smoke (проверены ACL-запрет плагина, компиляция/инициализация Rust-плагина и покрытие сервисного слоя тестами; ручной smoke диалогов — на приёмке).
+- Git-операции не выполнялись; изменения не закоммичены (коммиты запрещены условиями задачи).
 
 ---
 
@@ -173,3 +248,5 @@
 ### Следующий шаг (на момент завершения этапа 1)
 
 **Этап 2 «Базовое окно и интерфейс»** — выполнен 2026-12-27 (см. раздел выше). Следующий этап — **Этап 3 «WinFs и файловая подсистема»** по `docs/ROADMAP.md`; не начинать без отдельного разрешения пользователя.
+
+**Обновление после Stage 3 (2026-12-27):** Этап 3 «WinFs и файловая подсистема» завершён и проверен (см. раздел Stage 3 выше), версия `v0.3.0`. Следующий этап — **Этап 4 «Редактор документов»**; не начат, начинать только после отдельного разрешения пользователя.

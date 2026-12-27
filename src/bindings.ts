@@ -29,6 +29,44 @@ export const commands = {
 	 * already finalized the close) are harmless no-ops.
 	 */
 	closeReady: (options?: InvokeOptions) => __TAURI_INVOKE<null>("close_ready", undefined, options),
+	/**
+	 * Opens the native folder picker and attaches the chosen directory as the
+	 * workspace root handle. Returns `None` when the user cancels.
+	 */
+	workspacePick: (options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceInfo | null>("workspace_pick", undefined, options),
+	workspaceClose: (options?: InvokeOptions) => __TAURI_INVOKE<null>("workspace_close", undefined, options),
+	workspaceList: (relDir: string, options?: InvokeOptions) => __TAURI_INVOKE<DirListing>("workspace_list", { relDir }, options),
+	workspaceStat: (relPath: string, options?: InvokeOptions) => __TAURI_INVOKE<FileStat_Serialize>("workspace_stat", { relPath }, options),
+	workspaceCreate: (parentRel: string, name: string, kind: NewEntryKind, options?: InvokeOptions) => __TAURI_INVOKE<FsEntry>("workspace_create", { parentRel, name, kind }, options),
+	workspaceRename: (relPath: string, newName: string, options?: InvokeOptions) => __TAURI_INVOKE<FsEntry>("workspace_rename", { relPath, newName }, options),
+	workspaceCopy: (srcRel: string, destDirRel: string, options?: InvokeOptions) => __TAURI_INVOKE<FsEntry>("workspace_copy", { srcRel, destDirRel }, options),
+	workspaceMove: (srcRel: string, destDirRel: string, options?: InvokeOptions) => __TAURI_INVOKE<FsEntry>("workspace_move", { srcRel, destDirRel }, options),
+	workspaceDelete: (relPath: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("workspace_delete", { relPath }, options),
+	/**
+	 * Native multi-file picker. Returns short-lived one-shot grants; file
+	 * contents are not read here.
+	 */
+	documentsPickFiles: (options?: InvokeOptions) => __TAURI_INVOKE<GrantRef[]>("documents_pick_files", undefined, options),
+	/** Native multi-file picker for compare sources; requires exactly two files. */
+	documentsPickForCompare: (options?: InvokeOptions) => __TAURI_INVOKE<[GrantRef, GrantRef] | null>("documents_pick_for_compare", undefined, options),
+	/**
+	 * Stats a granted file without consuming the grant (used before opening
+	 * files larger than 4 MiB).
+	 */
+	grantStat: (grantId: string, options?: InvokeOptions) => __TAURI_INVOKE<FileStat_Serialize>("grant_stat", { grantId }, options),
+	documentOpenWorkspace: (relPath: string, options?: InvokeOptions) => __TAURI_INVOKE<LoadedDocument_Serialize>("document_open_workspace", { relPath }, options),
+	documentOpenGrant: (grantId: string, options?: InvokeOptions) => __TAURI_INVOKE<LoadedDocument_Serialize>("document_open_grant", { grantId }, options),
+	documentCreateUntitled: (options?: InvokeOptions) => __TAURI_INVOKE<DocSummary_Serialize>("document_create_untitled", undefined, options),
+	documentLoad: (docId: string, options?: InvokeOptions) => __TAURI_INVOKE<LoadedDocument_Serialize>("document_load", { docId }, options),
+	documentSave: (req: SaveRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SavedDocument>("document_save", { req }, options),
+	/**
+	 * Native Save As dialog followed by an atomic save. Returns `None` when the
+	 * dialog is cancelled.
+	 */
+	documentSaveAs: (req: SaveAsRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SavedDocument | null>("document_save_as", { req }, options),
+	documentCheckStamp: (docId: string, options?: InvokeOptions) => __TAURI_INVOKE<StampStatus>("document_check_stamp", { docId }, options),
+	documentClose: (docId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("document_close", { docId }, options),
+	grantReadText: (grantId: string, options?: InvokeOptions) => __TAURI_INVOKE<TextBlob>("grant_read_text", { grantId }, options),
 };
 
 /** Built-in Tauri events */
@@ -99,6 +137,36 @@ export type CompletionSettings = {
 	delayMs: number,
 };
 
+export type DirListing = {
+	entries: FsEntry[],
+};
+
+export type DocSummary = DocSummary_Serialize | DocSummary_Deserialize;
+
+export type DocSummary_Deserialize = {
+	docId: string,
+	title: string,
+	kind: DocumentKind,
+	displayPath: string,
+	encoding: TextEncoding,
+	eol: LineEnding,
+	stamp?: FileStamp | null,
+	readOnly: boolean,
+};
+
+export type DocSummary_Serialize = {
+	docId: string,
+	title: string,
+	kind: DocumentKind,
+	displayPath: string,
+	encoding: TextEncoding,
+	eol: LineEnding,
+	stamp: FileStamp | null,
+	readOnly: boolean,
+};
+
+export type DocumentKind = "workspace" | "external" | "untitled";
+
 export type EditorSettings = {
 	fontSize: number,
 	tabSize: number,
@@ -119,7 +187,7 @@ export type EditorSettings = {
  *  TypeScript bindings. The catalogue grows together with the modules; the
  *  Stage 2 subset covers persistence, settings and window state.
  */
-export type ErrorCode = "INTERNAL" | "INVALID_ARGUMENT" | "DB_ERROR" | "DB_SCHEMA_UNSUPPORTED" | "DB_CORRUPT" | "SETTINGS_INVALID" | "SETTINGS_SCHEMA_UNSUPPORTED" | "SETTINGS_IO";
+export type ErrorCode = "INTERNAL" | "INVALID_ARGUMENT" | "DB_ERROR" | "DB_SCHEMA_UNSUPPORTED" | "DB_CORRUPT" | "SETTINGS_INVALID" | "SETTINGS_SCHEMA_UNSUPPORTED" | "SETTINGS_IO" | "NO_WORKSPACE" | "DIALOG_FAILED" | "FILE_IDENTITY_CHANGED" | "INVALID_PATH" | "INVALID_NAME" | "PATH_OUTSIDE_SCOPE" | "NOT_FOUND" | "ALREADY_EXISTS" | "IS_DIRECTORY" | "NOT_A_DIRECTORY" | "REPARSE_POINT_UNSUPPORTED" | "FILE_TOO_LARGE" | "BINARY_FILE" | "UNSUPPORTED_ENCODING" | "DOCUMENT_CHANGED_ON_DISK" | "DOCUMENT_LOCKED" | "ACCESS_DENIED" | "FS_IO" | "TRASH_FAILED" | "CROSS_VOLUME_UNSUPPORTED" | "DOCUMENT_NOT_FOUND" | "GRANT_NOT_FOUND" | "GRANT_CONSUMED" | "DOCUMENT_IO";
 
 /**  Who is responsible for the failure and how the UI should present it. */
 export type ErrorKind = 
@@ -127,6 +195,44 @@ export type ErrorKind =
 "user" | 
 /**  Unexpected system failure. The UI shows a generic message and points to the log. */
 "system";
+
+/**
+ *  Persisted file identity/stamp. The stamp is always computed by the backend
+ *  from the opened handle, never accepted from the frontend as authority.
+ * 
+ *  `size` and `mtime_ms` are JS-safe integers represented as `f64` on the IPC
+ *  boundary (Specta forbids 64-bit integers to avoid BigInt/precision loss).
+ */
+export type FileStamp = {
+	fileId: string,
+	size: number,
+	mtimeMs: number,
+	sha256: string,
+};
+
+export type FileStat = FileStat_Serialize | FileStat_Deserialize;
+
+export type FileStat_Deserialize = {
+	size: number,
+	isDirectory: boolean,
+	isReparse: boolean,
+	binary?: boolean | null,
+};
+
+export type FileStat_Serialize = {
+	size: number,
+	isDirectory: boolean,
+	isReparse: boolean,
+	binary: boolean | null,
+};
+
+export type FsEntry = {
+	name: string,
+	relPath: string,
+	kind: FsEntryKind,
+};
+
+export type FsEntryKind = "file" | "dir" | "reparse";
 
 export type GitSettings = GitSettings_Serialize | GitSettings_Deserialize;
 
@@ -138,12 +244,110 @@ export type GitSettings_Serialize = {
 	executablePath: string | null,
 };
 
+export type GrantRef = {
+	grantId: string,
+	displayName: string,
+};
+
 export type InterfaceSettings = {
 	language: LanguagePreference,
 	theme: ThemePreference,
 };
 
 export type LanguagePreference = "system" | "ru" | "en";
+
+export type LineEnding = "lf" | "crlf";
+
+export type LoadedDocument = LoadedDocument_Serialize | LoadedDocument_Deserialize;
+
+export type LoadedDocument_Deserialize = {
+	docId: string,
+	title: string,
+	displayPath: string,
+	kind: DocumentKind,
+	text: string,
+	encoding: TextEncoding,
+	eol: LineEnding,
+	/**  `None` only for untitled documents that have never been saved. */
+	stamp?: FileStamp | null,
+	readOnly: boolean,
+};
+
+export type LoadedDocument_Serialize = {
+	docId: string,
+	title: string,
+	displayPath: string,
+	kind: DocumentKind,
+	text: string,
+	encoding: TextEncoding,
+	eol: LineEnding,
+	/**  `None` only for untitled documents that have never been saved. */
+	stamp: FileStamp | null,
+	readOnly: boolean,
+};
+
+export type NewEntryKind = "file" | "dir";
+
+export type SaveAsRequest = SaveAsRequest_Serialize | SaveAsRequest_Deserialize;
+
+export type SaveAsRequest_Deserialize = {
+	docId: string,
+	text: string,
+	encoding: TextEncoding,
+	eol: LineEnding,
+	draftId?: string | null,
+	suggestedName: string,
+};
+
+export type SaveAsRequest_Serialize = {
+	docId: string,
+	text: string,
+	encoding: TextEncoding,
+	eol: LineEnding,
+	draftId: string | null,
+	suggestedName: string,
+};
+
+export type SaveRequest = SaveRequest_Serialize | SaveRequest_Deserialize;
+
+export type SaveRequest_Deserialize = {
+	docId: string,
+	text: string,
+	encoding: TextEncoding,
+	eol: LineEnding,
+	/**
+	 *  Informational echo of the frontend's stamp. Authorisation always uses
+	 *  the backend registry's own base stamp, never this value.
+	 */
+	expectedStamp?: FileStamp | null,
+	force: boolean,
+	draftId?: string | null,
+};
+
+export type SaveRequest_Serialize = {
+	docId: string,
+	text: string,
+	encoding: TextEncoding,
+	eol: LineEnding,
+	/**
+	 *  Informational echo of the frontend's stamp. Authorisation always uses
+	 *  the backend registry's own base stamp, never this value.
+	 */
+	expectedStamp: FileStamp | null,
+	force: boolean,
+	draftId: string | null,
+};
+
+export type SavedDocument = {
+	docId: string,
+	title: string,
+	displayPath: string,
+	kind: DocumentKind,
+	encoding: TextEncoding,
+	eol: LineEnding,
+	stamp: FileStamp,
+	readOnly: boolean,
+};
 
 export type Settings = Settings_Serialize | Settings_Deserialize;
 
@@ -177,6 +381,8 @@ export type Stage1ChannelMessage = {
 	text: string,
 };
 
+export type StampStatus = "unchanged" | "changed" | "missing";
+
 export type TabsSettings = {
 	vertical: boolean,
 };
@@ -195,7 +401,18 @@ export type TerminalSettings_Serialize = {
 
 export type TerminalShell = "powershell" | "cmd";
 
+export type TextBlob = {
+	label: string,
+	text: string,
+};
+
+export type TextEncoding = "utf8" | "utf8-bom" | "utf16le" | "utf16be";
+
 export type ThemePreference = "system" | "light" | "dark";
+
+export type WorkspaceInfo = {
+	rootPath: string,
+};
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

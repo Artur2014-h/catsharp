@@ -1,6 +1,6 @@
 # cat# — Структура проекта (плановая)
 
-Исходный код ещё не создан; ниже зафиксирована структура, которой должен следовать этап Build. Документация — единственное фактическое содержимое репозитория.
+Исходный код создан и развивается по этапам Roadmap; на 2026-12-27 завершены Stage 1–3 (см. `PROGRESS.md`). Ниже — плановая структура; фактические имена файлов Stage 1–3: `crates/cat-core/src/{config,error,close,db,settings,window_state,path,winfs,files}.rs`, `src-tauri/src/{lib,state,window}.rs`, `src-tauri/src/commands/{mod,probe,settings,window,files}.rs`, `src/services/{app,errors,settings,window,files}.ts`, `src/stores/{settings.tsx,documents.tsx}`, `src/features/files/FileTree.tsx`, `src/features/editor/CodeMirrorEditor.tsx`, `src/features/session/*`, `src/features/themes/*`, `src/i18n/{index.tsx,en.ts,ru.ts}`; dev-команда `verify:stage1` пока покрывает общий набор проверок.
 
 ```text
 cat#/

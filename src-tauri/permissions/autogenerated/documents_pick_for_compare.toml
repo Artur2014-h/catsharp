@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-documents-pick-for-compare"
+description = "Enables the documents_pick_for_compare command without any pre-configured scope."
+commands.allow = ["documents_pick_for_compare"]
+
+[[permission]]
+identifier = "deny-documents-pick-for-compare"
+description = "Denies the documents_pick_for_compare command without any pre-configured scope."
+commands.deny = ["documents_pick_for_compare"]

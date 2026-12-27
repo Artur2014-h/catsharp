@@ -1,13 +1,17 @@
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
 
-import type { LanguagePreference } from "../bindings";
+import type { AppError, ErrorCode, LanguagePreference } from "../bindings";
 import { useSettings } from "../stores/settings";
-import { en, type MessageKey } from "./en";
-import { ru } from "./ru";
+import { en, enErrors, type MessageKey } from "./en";
+import { ru, ruErrors } from "./ru";
 
 export type ResolvedLanguage = "ru" | "en";
 
 const catalogs: Record<ResolvedLanguage, Readonly<Record<MessageKey, string>>> = { en, ru };
+const errorCatalogs: Record<ResolvedLanguage, Readonly<Record<ErrorCode, string>>> = {
+  en: enErrors,
+  ru: ruErrors,
+};
 
 export function resolveLanguage(
   preference: LanguagePreference,
@@ -19,17 +23,21 @@ export function resolveLanguage(
   return (systemLocale ?? "en").toLowerCase().startsWith("ru") ? "ru" : "en";
 }
 
+function interpolate(template: string, params?: Record<string, string | number>): string {
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (match, name: string) => {
+    const value = params[name];
+    return value === undefined ? match : String(value);
+  });
+}
+
 export function translate(
   language: ResolvedLanguage,
   key: MessageKey,
   params?: Record<string, string | number>,
 ): string {
   const template = catalogs[language]?.[key] ?? catalogs.en[key] ?? key;
-  if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (match, name: string) => {
-    const value = params[name];
-    return value === undefined ? match : String(value);
-  });
+  return interpolate(template, params);
 }
 
 export function formatMessage(
@@ -40,11 +48,26 @@ export function formatMessage(
   return translate(language, key, params);
 }
 
+/**
+ * Localizes a backend/frontend `AppError`. `user` errors show the specific
+ * message with safe interpolation params; `system` errors additionally show
+ * the stable error code and point to the log (technical details stay in Rust).
+ */
+export function formatError(language: ResolvedLanguage, error: AppError): string {
+  const template = errorCatalogs[language]?.[error.code] ?? translate(language, "errors.unknown");
+  const message = interpolate(template, error.params);
+  if (error.kind === "system") {
+    return `${message} ${translate(language, "errors.detailsInLog", { code: error.code })}`;
+  }
+  return message;
+}
+
 type I18nContextValue = {
   preference: LanguagePreference;
   language: ResolvedLanguage;
   locale: string;
   t: (key: MessageKey, params?: Record<string, string | number>) => string;
+  formatError: (error: AppError) => string;
 };
 
 const I18nContext = createContext<I18nContextValue | null>(null);
@@ -65,6 +88,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       language,
       locale,
       t: (key, params) => translate(language, key, params),
+      formatError: (error) => formatError(language, error),
     }),
     [language, locale, preference],
   );
@@ -80,5 +104,5 @@ export function useI18n(): I18nContextValue {
   return context;
 }
 
-export { en, ru };
+export { en, enErrors, ru, ruErrors };
 export type { MessageKey };

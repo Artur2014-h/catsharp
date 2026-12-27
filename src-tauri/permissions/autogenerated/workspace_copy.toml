@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workspace-copy"
+description = "Enables the workspace_copy command without any pre-configured scope."
+commands.allow = ["workspace_copy"]
+
+[[permission]]
+identifier = "deny-workspace-copy"
+description = "Denies the workspace_copy command without any pre-configured scope."
+commands.deny = ["workspace_copy"]

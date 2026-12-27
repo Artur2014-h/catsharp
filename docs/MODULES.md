@@ -37,8 +37,9 @@
 
 ## 2. Documents и Files
 
-- **Где:** `cat-core/documents`, `cat-core/files`, `cat-core/platform/windows_fs.rs`, `src-tauri/dialogs.rs`, `src/features/files`.
+- **Где (фактически, Stage 3):** `crates/cat-core/src/{path,winfs,files}.rs`, `src-tauri/src/commands/files.rs` (+ `asset_protocol_response` в `src-tauri/src/lib.rs`), `src/services/files.ts`, `src/features/files/FileTree.tsx`, `src/stores/documents.tsx`, `src/features/editor/CodeMirrorEditor.tsx`.
 - **Ответственность:** workspace-корень (handle); grants, выданные Rust-диалогами; реестр документов (`docId`); дерево и операции; чтение/декодирование/stamp; атомарное сохранение; recycle bin.
+- **Границы Stage 3:** один активный документ в редакторе (вкладки, split-panes и языки — Stage 4); реестр документов в памяти (SQLite-персистентность и черновики — Stage 5); `RelPath`/`LeafName` в `path.rs`; `window.rs`/`state.rs` сохраняют функциональность Stage 2.
 - **Интерфейсы:** см. IPC_CONTRACTS.md, группы Workspace/Files/Documents. Ни одна команда не принимает произвольный абсолютный путь от renderer.
 - **Дерево:** одна корневая папка; ленивое чтение каталога; reparse points показываются как `reparse` и не раскрываются/не открываются в v1; сортировка: каталоги, затем файлы, natural/case-insensitive (деталь UI).
 - **Операции:** create file/folder, rename, copy, move, delete (recycle bin); overwrite запрещён (`ALREADY_EXISTS`); copy/move только внутри workspace через handle-относительные операции; reparse-источники/цели отклоняются.

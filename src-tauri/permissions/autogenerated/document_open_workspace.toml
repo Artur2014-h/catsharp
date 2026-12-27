@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-document-open-workspace"
+description = "Enables the document_open_workspace command without any pre-configured scope."
+commands.allow = ["document_open_workspace"]
+
+[[permission]]
+identifier = "deny-document-open-workspace"
+description = "Denies the document_open_workspace command without any pre-configured scope."
+commands.deny = ["document_open_workspace"]

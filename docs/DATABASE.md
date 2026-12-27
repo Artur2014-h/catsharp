@@ -78,6 +78,7 @@ CREATE INDEX idx_recovery_drafts_doc ON recovery_drafts(doc_id);
 ```
 
 - Пути в `documents` записывает только backend при открытии/сохранении; renderer присылает лишь `docId`/`tabId`/`paneId`/layout. Startup валидирует `user_version`; более новая версия → `DB_SCHEMA_UNSUPPORTED` без записи.
+- **Stage 3:** схема остаётся v1; реестр документов, workspace, grants и `recovery_drafts`/`session_tabs` на этом этапе находятся в памяти backend (`FileService`) и в SQLite ещё не записываются — персистентность сессии, восстановление вкладок и журнал черновиков реализуются на Stage 5 (тогда же `documents`/`recovery_drafts`/`session_tabs`/`workspace_state` начнут заполняться). `document_save*` принимает `draftId`, но на Stage 3 не создаёт и не удаляет черновики.
 - `recovery_drafts` — индекс для обнаружения и привязки; источник истины по содержимому — каталог `drafts/<draftId>/`. При расхождении каталог не удаляется автоматически (см. 3.6).
 - Удаление `documents` допустимо только когда на него нет ссылок в `session_tabs`; закрытие вкладки удаляет строку `session_tabs`, затем при отсутствии ссылок — `documents` и его черновик после явного решения пользователя.
 

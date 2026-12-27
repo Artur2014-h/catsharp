@@ -1,3 +1,4 @@
+pub mod files;
 pub mod probe;
 pub mod settings;
 pub mod window;

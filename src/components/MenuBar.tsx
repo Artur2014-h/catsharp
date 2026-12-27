@@ -13,6 +13,14 @@ export type MenuBarProps = {
   onThemeChange: (theme: ThemePreference) => void;
   onLanguageChange: (language: LanguagePreference) => void;
   onShowAbout: () => void;
+  onNewFile: () => void;
+  onOpenFile: () => void;
+  onSaveFile: () => void;
+  onSaveAsFile: () => void;
+  onCloseFile: () => void;
+  canSave: boolean;
+  canSaveAs: boolean;
+  canClose: boolean;
 };
 
 type MenuId = "file" | "view" | "help";
@@ -67,6 +75,14 @@ export function MenuBar(props: MenuBarProps) {
     onThemeChange,
     onLanguageChange,
     onShowAbout,
+    onNewFile,
+    onOpenFile,
+    onSaveFile,
+    onSaveAsFile,
+    onCloseFile,
+    canSave,
+    canSaveAs,
+    canClose,
   } = props;
   const { t } = useI18n();
   const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
@@ -194,14 +210,32 @@ export function MenuBar(props: MenuBarProps) {
         >
           {openMenu === "file" ? (
             <>
-              <MenuItemButton disabled title={t("menu.comingSoon")}>
+              <MenuItemButton onSelect={() => runAndClose(onNewFile)}>
                 {t("menu.file.new")}
               </MenuItemButton>
-              <MenuItemButton disabled title={t("menu.comingSoon")}>
+              <MenuItemButton onSelect={() => runAndClose(onOpenFile)}>
                 {t("menu.file.open")}
               </MenuItemButton>
-              <MenuItemButton disabled title={t("menu.comingSoon")}>
+              <div className="menu__separator" role="separator" />
+              <MenuItemButton
+                disabled={!canSave}
+                title={canSave ? t("menu.file.save") : t("menu.comingSoon")}
+                onSelect={() => runAndClose(onSaveFile)}
+              >
                 {t("menu.file.save")}
+              </MenuItemButton>
+              <MenuItemButton
+                disabled={!canSaveAs}
+                onSelect={() => runAndClose(onSaveAsFile)}
+              >
+                {t("menu.file.saveAs")}
+              </MenuItemButton>
+              <div className="menu__separator" role="separator" />
+              <MenuItemButton
+                disabled={!canClose}
+                onSelect={() => runAndClose(onCloseFile)}
+              >
+                {t("menu.file.close")}
               </MenuItemButton>
             </>
           ) : null}

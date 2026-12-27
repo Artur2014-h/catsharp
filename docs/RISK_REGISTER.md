@@ -6,11 +6,11 @@
 
 | ID | Риск | Уровень | Причина и последствия | Решение в документации | Статус |
 |---|---|---|---|---|---|
-| R-01 | Path traversal/TOCTOU/ADS/reparse/UNC/extended paths | Critical | Canonicalize+starts_with недостаточны: подмена каталога, ADS, device/UNC, строковое сравнение | Handle-based `WinFs`, opaque ID, лексическая валидация, reparse запрет, share modes, handle-relative rename (SECURITY §2–3) | Исправлено в docs; тесты — этап 3 |
+| R-01 | Path traversal/TOCTOU/ADS/reparse/UNC/extended paths | Critical | Canonicalize+starts_with недостаточны: подмена каталога, ADS, device/UNC, строковое сравнение | Handle-based `WinFs`, opaque ID, лексическая валидация, reparse запрет, share modes, handle-relative rename (SECURITY §2–3) | Реализовано и проверено в Stage 3: `path.rs`/`winfs.rs`/`files.rs`, таблица path-атак и junction/reparse-тесты на Windows |
 | R-02 | Потеря/повреждение БД при backup/restore на работающем приложении | Critical | Копирование `app.db` с WAL/SHM, замена при открытом соединении | Online Backup API, staging + pending marker + restore при закрытом SQLite, сохранение старых файлов и черновиков (DATABASE §2) | Исправлено в docs; тесты — этап 5/13 |
 | R-03 | Потеря последних правок при сбое (debounce черновиков) | Critical | Пауза записи, неатомарные снимки, гонки checkpoint/save/delete | Snapshot+поколение+append-only журнал, CRC/seq, saved-маркер, честная граница гарантии (DATABASE §3) | Исправлено в docs; тесты — этап 5 |
 | R-04 | CSP ломает CM/xterm или слишком слаб | High | Tauri добавляет nonce к `style-src`, `'unsafe-inline'` перестаёт работать; неверный custom origin | `dangerousDisableAssetCspModification:["style-src"]`, точный CSP, `http://cat-asset.localhost` (IPC_CONTRACTS §3) | Исправлено в docs; release-проверка — этап 1 |
-| R-05 | Capabilities шире необходимого | High | `core:event:default`, app-команды доступны все по умолчанию | `AppManifest::commands` + `allow-<command>`, только event listen/unlisten | Исправлено в docs; тест — этап 1 |
+| R-05 | Capabilities шире необходимого | High | `core:event:default`, app-команды доступны все по умолчанию | `AppManifest::commands` + `allow-<command>`, только event listen/unlisten | Исправлено в docs; allowlist расширяется только явными `allow-*` (Stage 3: +21 команда workspace/documents, плагин dialog в capability не добавлен) |
 | R-06 | Ограничение редактора двумя областями | High | Сужение Q-08 без основания | Split-дерево panes без численного продуктового лимита, схема layout | Исправлено в docs; этап 4 |
 | R-07 | Потеря поддержки C / путаница 16 групп и 18 ID | High | `cpp`-парсер без отдельного C, неверный счёт ID | 16 групп → 19 ID, `c` и `cpp` раздельно, таблица в MODULES | Исправлено в docs; этап 4 |
 | R-08 | Неверные/небезопасные аргументы formatters | High | Общие флаги, проектные конфиги, `.cmd`-шимы, утечка в файл | Профили rustfmt/black/prettier с фактическими флагами, stdin/stdout, пустой конфиг, node+prettier.cjs (SECURITY §6.2) | Исправлено в docs; проверка версий — этап 6 |
@@ -22,7 +22,7 @@
 | R-14 | Поиск «по всем файлам» не масштабируется | High | Один поток/гигантские каталоги, скрытые лимиты | Параллельный обход, backpressure, skip `.git`/binary/reparse/>4 МиБ, skipped/truncated, отмена (MODULES §5) | Исправлено в docs; этап 7 |
 | R-15 | Пути/сессия приходят из renderer | Medium | Подмена путей в `session_save`/таблицах | Backend-реестр документов и БД; renderer шлёт только ID/layout (IPC §4, DATABASE §2) | Исправлено в docs; этап 5 |
 | R-16 | Повреждённые настройки затираются | Medium | Не описано поведение | Файл сохраняется, дефолты в памяти, явное действие для перезаписи; future schema — read-only режим (CONFIGURATION §3) | Исправлено в docs |
-| R-17 | Неопределённые правила `cat-asset` | Medium | Мог стать обходом PathScope | docId в реестре, относительный путь, handle-обход, raster-only whitelist, nosniff/no-store (SECURITY §4) | Исправлено в docs; этап 11 |
+| R-17 | Неопределённые правила `cat-asset` | Medium | Мог стать обходом PathScope | docId в реестре, относительный путь, handle-обход, raster-only whitelist, nosniff/no-store (SECURITY §4) | Обработчик и тесты whitelist/scope/reparse реализованы в Stage 3; Markdown preview — Stage 10 |
 | R-18 | Q-40 и системные диалоги ОС | Medium | File picker/ GCM идут на языке ОС | Зафиксировано исключение; app-owned UI полностью локализован (Q_COMPLIANCE) | Требует признания пользователем (не блокирует) |
 
 ## 2. Остаточные риски (приняты/ограничиваются)

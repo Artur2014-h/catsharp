@@ -80,6 +80,16 @@ type AppError = {
 
 `document_save` при конфликте возвращает `DOCUMENT_CHANGED_ON_DISK` (без записи); `force=true` разрешён только после явного выбора пользователя. После успешной замены backend сам удаляет/помечает соответствующий черновик (см. DATABASE.md).
 
+**Уточнения реализации Stage 3.**
+- `LoadedDocument.stamp`/`DocSummary.stamp` — `null` только у untitled-документа, ещё не сохранённого на диск; у workspace/external всегда объект `FileStamp`. `SaveRequest.expectedStamp` передаётся как эхо, но сверка всегда идёт с base-штампом реестра backend.
+- `grantId`: TTL 15 минут, одноразовый; `grant_stat` не расходует, `document_open_grant`/`grant_read_text` расходуют (в том числе при последующей ошибке чтения). Повторное использование → системная `GRANT_CONSUMED`, неизвестный/истёкший → `GRANT_NOT_FOUND`.
+- `documents_pick_for_compare` требует ровно два выбранных файла; иное количество → `INVALID_ARGUMENT`; отмена → `null`.
+- `document_save_as`: `suggestedName` используется только как начальное имя в нативном диалоге (невалидное имя заменяется заголовком документа); перезапись подтверждается самим системным save-диалогом. При отмене — `null`.
+- `workspace_stat`: `binary` — эвристика по первым 8 КиБ (наличие NUL), `null` для каталогов/reparse. `workspace_list` сортирует: каталоги, затем reparse-элементы, затем файлы (case-insensitive).
+- `document_create_untitled` создаёт документ с пустым текстом, `encoding="utf8"`, `eol="crlf"`, `stamp=null`; `document_save` для untitled возвращает `INVALID_ARGUMENT` (используется `document_save_as`).
+- `cat-asset`: `GET http://cat-asset.localhost/doc/<docId>/<percent-encoded relative path>`; не-GET → 405; ошибки → 404/403/413/500 с теми же security-заголовками. Dev-совместимость: `GET /stage1/pixel.png` возвращает статический 1×1 PNG для `?stage1Probe=1`.
+- Tauri: `tauri-plugin-dialog` инициализируется в Rust, но его команды не входят в `capabilities/main.json`; frontend вызывает только перечисленные выше app-команды. `build.rs` и capability дополнены `allow-*` для всех 21 новых команд.
+
 ### Session / Drafts
 
 | Команда | Аргументы → возврат |

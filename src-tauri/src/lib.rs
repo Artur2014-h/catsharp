@@ -5,8 +5,10 @@ use std::thread;
 use std::time::Duration;
 
 use cat_core::close::CloseRequestOutcome;
+use cat_core::error::{ErrorCode, ErrorKind};
+use cat_core::path::RelPath;
 use specta_typescript::Typescript;
-use tauri::http::{Request, Response, StatusCode};
+use tauri::http::{Method, Request, Response, StatusCode};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_specta::{collect_commands, Builder as SpectaBuilder};
 
@@ -46,7 +48,28 @@ pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::probe::stage1_channel_spike,
             commands::settings::get_settings,
             commands::settings::set_settings,
-            commands::window::close_ready
+            commands::window::close_ready,
+            commands::files::workspace_pick,
+            commands::files::workspace_close,
+            commands::files::workspace_list,
+            commands::files::workspace_stat,
+            commands::files::workspace_create,
+            commands::files::workspace_rename,
+            commands::files::workspace_copy,
+            commands::files::workspace_move,
+            commands::files::workspace_delete,
+            commands::files::documents_pick_files,
+            commands::files::documents_pick_for_compare,
+            commands::files::grant_stat,
+            commands::files::document_open_workspace,
+            commands::files::document_open_grant,
+            commands::files::document_create_untitled,
+            commands::files::document_load,
+            commands::files::document_save,
+            commands::files::document_save_as,
+            commands::files::document_check_stamp,
+            commands::files::document_close,
+            commands::files::grant_read_text
         ])
 }
 
@@ -56,28 +79,103 @@ pub fn export_bindings(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Serves the Stage 1 stub of the `cat-asset` custom protocol.
-///
-/// On Windows custom protocols are exposed as `http://cat-asset.localhost/...`.
-/// The real document-scoped asset handler belongs to the Markdown/Files stages;
-/// Stage 1 only returns one tiny PNG so the CSP image source and protocol
-/// registration can be verified in a release build.
-fn asset_protocol_response(_request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
-    // 1x1 transparent PNG.
-    const PIXEL_PNG: [u8; 70] = [
-        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
-        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 255, 255, 255,
-        127, 0, 5, 254, 2, 254, 167, 135, 141, 49, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
-    ];
+// 1x1 transparent PNG kept for the Stage 1 developer probe (`?stage1Probe=1`).
+const STAGE1_PIXEL_PNG: [u8; 70] = [
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0,
+    0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 255, 255, 255, 127, 0,
+    5, 254, 2, 254, 167, 135, 141, 49, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+];
 
+fn asset_empty(status: StatusCode) -> Response<Cow<'static, [u8]>> {
     Response::builder()
-        .status(StatusCode::OK)
-        .header("Content-Type", "image/png")
+        .status(status)
+        .header("Content-Type", "text/plain; charset=utf-8")
         .header("X-Content-Type-Options", "nosniff")
         .header("Cache-Control", "no-store")
         .header("Content-Security-Policy", "default-src 'none'")
-        .body(Cow::Borrowed(PIXEL_PNG.as_slice()))
-        .expect("static PNG response is valid")
+        .body(Cow::Borrowed(&[][..]))
+        .expect("static asset error response is valid")
+}
+
+fn asset_bytes(
+    status: StatusCode,
+    content_type: &str,
+    bytes: Cow<'static, [u8]>,
+) -> Response<Cow<'static, [u8]>> {
+    Response::builder()
+        .status(status)
+        .header("Content-Type", content_type)
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Cache-Control", "no-store")
+        .header("Content-Security-Policy", "default-src 'none'")
+        .body(bytes)
+        .expect("static asset response headers are valid")
+}
+
+/// Secure document-scoped `cat-asset` protocol handler.
+///
+/// URL shape: `http://cat-asset.localhost/doc/<docId>/<percent-encoded path>`.
+/// Only GET is served; the path is decoded once and validated as `RelPath`;
+/// only raster MIME types are returned and only for documents currently in the
+/// backend registry (closed/unknown docIds yield 404).
+fn asset_protocol_response(
+    request: Request<Vec<u8>>,
+    state: &AppState,
+) -> Response<Cow<'static, [u8]>> {
+    if request.method() != Method::GET {
+        return asset_empty(StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    let path = request.uri().path();
+    // Stage 1 developer probe asset (static, not a file-system read).
+    if path == "/stage1/pixel.png" {
+        return asset_bytes(
+            StatusCode::OK,
+            "image/png",
+            Cow::Borrowed(STAGE1_PIXEL_PNG.as_slice()),
+        );
+    }
+
+    let Some(rest) = path.strip_prefix("/doc/") else {
+        return asset_empty(StatusCode::NOT_FOUND);
+    };
+    let Some((doc_id, encoded)) = rest.split_once('/') else {
+        return asset_empty(StatusCode::NOT_FOUND);
+    };
+    if doc_id.is_empty() || encoded.is_empty() {
+        return asset_empty(StatusCode::NOT_FOUND);
+    }
+
+    // Decode exactly once; a second decode would turn `%252e%252e` into `..`,
+    // which must instead stay a literal file name (and then fail lookup).
+    let decoded = match percent_encoding::percent_decode_str(encoded).decode_utf8() {
+        Ok(decoded) => decoded,
+        Err(_) => return asset_empty(StatusCode::NOT_FOUND),
+    };
+    let rel = match RelPath::parse(&decoded) {
+        Ok(rel) if !rel.is_root() => rel,
+        _ => return asset_empty(StatusCode::NOT_FOUND),
+    };
+
+    match state.files.read_asset(doc_id, &rel) {
+        Ok(asset) => asset_bytes(StatusCode::OK, asset.content_type, Cow::Owned(asset.bytes)),
+        Err(error) => match error.code {
+            ErrorCode::FileTooLarge => asset_empty(StatusCode::PAYLOAD_TOO_LARGE),
+            ErrorCode::AccessDenied | ErrorCode::PathOutsideScope => {
+                asset_empty(StatusCode::FORBIDDEN)
+            }
+            code if error.kind == ErrorKind::System
+                && code != ErrorCode::FsIo
+                && code != ErrorCode::DocumentIo =>
+            {
+                asset_empty(StatusCode::NOT_FOUND)
+            }
+            ErrorCode::FsIo | ErrorCode::DocumentIo => {
+                asset_empty(StatusCode::INTERNAL_SERVER_ERROR)
+            }
+            _ => asset_empty(StatusCode::NOT_FOUND),
+        },
+    }
 }
 
 /// Attaches geometry tracking and the safe-close handshake to the main window.
@@ -163,6 +261,7 @@ pub fn run() {
     let tauri_builder = tauri::Builder::default()
         // All commands are registered explicitly (Stage 1 probes + Stage 2
         // settings and safe-close handshake).
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::probe::stage1_channel_spike,
@@ -170,10 +269,32 @@ pub fn run() {
             commands::probe::stage1_unlisted_probe,
             commands::settings::get_settings,
             commands::settings::set_settings,
-            commands::window::close_ready
+            commands::window::close_ready,
+            commands::files::workspace_pick,
+            commands::files::workspace_close,
+            commands::files::workspace_list,
+            commands::files::workspace_stat,
+            commands::files::workspace_create,
+            commands::files::workspace_rename,
+            commands::files::workspace_copy,
+            commands::files::workspace_move,
+            commands::files::workspace_delete,
+            commands::files::documents_pick_files,
+            commands::files::documents_pick_for_compare,
+            commands::files::grant_stat,
+            commands::files::document_open_workspace,
+            commands::files::document_open_grant,
+            commands::files::document_create_untitled,
+            commands::files::document_load,
+            commands::files::document_save,
+            commands::files::document_save_as,
+            commands::files::document_check_stamp,
+            commands::files::document_close,
+            commands::files::grant_read_text
         ])
-        .register_uri_scheme_protocol("cat-asset", |_app, request| {
-            asset_protocol_response(request)
+        .register_uri_scheme_protocol("cat-asset", |app, request| {
+            let state = app.app_handle().state::<AppState>();
+            asset_protocol_response(request, &state)
         })
         .setup(move |app| {
             specta.mount_events(app)?;

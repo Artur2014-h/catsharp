@@ -26,6 +26,8 @@ export type ModalProps = {
 export function Modal({ open, title, closeLabel, onClose, children, actions }: ModalProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -44,7 +46,7 @@ export function Modal({ open, title, closeLabel, onClose, children, actions }: M
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== "Tab") return;
@@ -74,7 +76,10 @@ export function Modal({ open, title, closeLabel, onClose, children, actions }: M
       document.removeEventListener("keydown", onKeyDown);
       if (previousFocus?.isConnected) previousFocus.focus();
     };
-  }, [onClose, open]);
+    // Only `open` should drive the focus lifecycle; the latest callback is
+    // read through a ref so parent re-renders do not steal focus mid-edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   if (!open) return null;
 

@@ -5,6 +5,7 @@ use std::time::Instant;
 use cat_core::close::CloseCoordinator;
 use cat_core::db::Database;
 use cat_core::error::{AppError, ErrorCode};
+use cat_core::files::FileService;
 use cat_core::settings::{SettingsStore, SETTINGS_FILE_NAME};
 use tauri::{AppHandle, Manager};
 
@@ -16,6 +17,7 @@ pub const APP_DB_FILE_NAME: &str = "app.db";
 pub struct AppState {
     pub db: Arc<Database>,
     pub settings: Arc<SettingsStore>,
+    pub files: Arc<FileService>,
     pub window_state: Arc<WindowStateStore>,
     pub close: Arc<Mutex<CloseCoordinator>>,
     started_at: Instant,
@@ -55,11 +57,13 @@ impl AppState {
         };
         let db = Arc::new(db);
         let settings = Arc::new(SettingsStore::new(data_dir.join(SETTINGS_FILE_NAME)));
+        let files = Arc::new(FileService::new());
         let window_state = Arc::new(WindowStateStore::new(Arc::clone(&db)));
 
         Ok(Self {
             db,
             settings,
+            files,
             window_state,
             close: Arc::new(Mutex::new(CloseCoordinator::new())),
             started_at: Instant::now(),

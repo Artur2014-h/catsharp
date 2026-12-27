@@ -29,5 +29,7 @@ serde_json.workspace = true
 specta.workspace = true
 specta-typescript.workspace = true
 tauri = { version = "=2.13.1", features = ["specta"] }
+tauri-plugin-dialog.workspace = true
 tauri-specta.workspace = true
+percent-encoding.workspace = true
 tracing.workspace = true

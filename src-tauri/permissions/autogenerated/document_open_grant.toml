@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-document-open-grant"
+description = "Enables the document_open_grant command without any pre-configured scope."
+commands.allow = ["document_open_grant"]
+
+[[permission]]
+identifier = "deny-document-open-grant"
+description = "Denies the document_open_grant command without any pre-configured scope."
+commands.deny = ["document_open_grant"]

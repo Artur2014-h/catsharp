@@ -104,12 +104,282 @@
 
 .editor-header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-2);
   min-height: var(--control-height-lg);
   padding: var(--space-1) var(--space-3);
   background: var(--color-bg-subtle);
   border-bottom: 1px solid var(--color-border);
+  min-width: 0;
+}
+
+.editor-document {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+  flex: 1;
+}
+
+.editor-document__title {
+  flex: none;
+  max-width: 240px;
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-dirty {
+  color: var(--color-warning);
+}
+
+.editor-badge {
+  flex: none;
+  padding: 0 var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+.editor-badge--readonly {
+  color: var(--color-warning);
+  background: var(--color-warning-bg);
+}
+
+.editor-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.editor-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.editor-empty__title {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-lg);
+}
+
+.editor-empty p {
+  margin: 0;
+  max-width: 420px;
+}
+
+.editor-empty__actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* Workspace file tree */
+.file-tree-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.file-tree__workspace {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.file-tree__root {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-tree__link {
+  flex: none;
+  padding: 2px var(--space-1);
+  color: var(--color-accent);
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.file-tree__link:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+}
+
+.file-tree__link:disabled {
+  color: var(--color-text-disabled);
+}
+
+.file-tree__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.file-tree__action {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height-sm);
+  padding: 0 var(--space-1);
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.file-tree__action:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+}
+
+.file-tree__action:active:not(:disabled) {
+  background: var(--color-bg-active);
+}
+
+.file-tree__action:disabled {
+  color: var(--color-text-disabled);
+  background: var(--color-bg-disabled);
+}
+
+.file-tree {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-1) 0;
+  overflow: auto;
+  font-size: var(--font-size-md);
+  outline: none;
+}
+
+.file-tree__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--control-height-sm);
+  padding-right: var(--space-2);
+  color: var(--color-text);
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+  outline-offset: -2px;
+}
+
+.file-tree__row:hover {
+  background: var(--color-bg-hover);
+}
+
+.file-tree__row--selected {
+  background: var(--color-bg-selected);
+}
+
+.file-tree__row--selected:hover {
+  background: var(--color-bg-selected);
+}
+
+.file-tree__row:focus-visible,
+.file-tree__link:focus-visible,
+.file-tree__action:focus-visible,
+.file-tree__status .file-tree__link:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.file-tree__chevron {
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: 14px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.file-tree__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-tree__row--reparse .file-tree__name {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.file-tree__badge {
+  margin-left: auto;
+  padding-left: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.file-tree__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.file-tree__status--error {
+  align-items: flex-start;
+  color: var(--color-error);
+  white-space: normal;
+}
+
+.file-tree__status--error span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.file-tree__empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+
+.file-tree__empty p {
+  margin: 0;
+}
+
+.file-tree__empty-title {
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-semibold);
 }
 
 .editor-header__title {
