@@ -8,7 +8,6 @@
   --color-bg-subtle: #f7f8fa;
   --color-bg-sidebar: #f3f4f6;
   --color-bg-menubar: #f7f8fa;
-  --color-bg-toolbar: #f7f8fa;
   --color-bg-statusbar: #e8ebef;
   --color-bg-terminal: #fbfbfc;
   --color-bg-hover: #e7ebf0;
@@ -66,7 +65,6 @@
   --control-height-lg: 32px;
 
   --menubar-height: 30px;
-  --toolbar-height: 36px;
   --statusbar-height: 24px;
   --sidebar-width: 260px;
   --terminal-height: 200px;
@@ -76,6 +74,7 @@
   --z-menu: 100;
   --z-modal: 1000;
   --z-toast: 1100;
+  --z-tooltip: 1150;
   --z-probe: 1200;
 }
 
@@ -87,7 +86,6 @@
   --color-bg-subtle: #24262a;
   --color-bg-sidebar: #25272b;
   --color-bg-menubar: #2b2d30;
-  --color-bg-toolbar: #2b2d30;
   --color-bg-statusbar: #1f2124;
   --color-bg-terminal: #232528;
   --color-bg-hover: #3a3d42;
@@ -128,7 +126,6 @@
     --color-bg-subtle: #24262a;
     --color-bg-sidebar: #25272b;
     --color-bg-menubar: #2b2d30;
-    --color-bg-toolbar: #2b2d30;
     --color-bg-statusbar: #1f2124;
     --color-bg-terminal: #232528;
     --color-bg-hover: #3a3d42;

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import type { LanguagePreference, ThemePreference } from "../bindings";
 import { useI18n, type MessageKey } from "../i18n";
 import { useAnchoredPosition } from "./AnchoredPopup";
+import { CatLogoIcon } from "./icons";
 
 export type MenuBarProps = {
   sidebarVisible: boolean;
@@ -18,10 +19,13 @@ export type MenuBarProps = {
   onOpenFile: () => void;
   onSaveFile: () => void;
   onSaveAsFile: () => void;
+  onReloadFile: () => void;
   onCloseFile: () => void;
   canSave: boolean;
   canSaveAs: boolean;
+  canReload: boolean;
   canClose: boolean;
+  version: string | null;
 };
 
 type MenuId = "file" | "view" | "help";
@@ -80,10 +84,13 @@ export function MenuBar(props: MenuBarProps) {
     onOpenFile,
     onSaveFile,
     onSaveAsFile,
+    onReloadFile,
     onCloseFile,
     canSave,
     canSaveAs,
+    canReload,
     canClose,
+    version,
   } = props;
   const { t } = useI18n();
   const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
@@ -207,7 +214,8 @@ export function MenuBar(props: MenuBarProps) {
   return (
     <div className="menubar" role="menubar" aria-label={t("menu.aria")} ref={barRef}>
       <span className="menubar__brand" aria-hidden="true">
-        {t("app.name")}
+        <CatLogoIcon className="menubar__brand-logo" />
+        <span>{t("app.name")}</span>
       </span>
       {topMenus}
 
@@ -244,6 +252,12 @@ export function MenuBar(props: MenuBarProps) {
                 {t("menu.file.saveAs")}
               </MenuItemButton>
               <div className="menu__separator" role="separator" />
+              <MenuItemButton
+                disabled={!canReload}
+                onSelect={() => runAndClose(onReloadFile)}
+              >
+                {t("menu.file.reload")}
+              </MenuItemButton>
               <MenuItemButton
                 disabled={!canClose}
                 onSelect={() => runAndClose(onCloseFile)}
@@ -295,9 +309,19 @@ export function MenuBar(props: MenuBarProps) {
           ) : null}
 
           {openMenu === "help" ? (
-            <MenuItemButton onSelect={() => runAndClose(onShowAbout)}>
-              {t("menu.help.about")}
-            </MenuItemButton>
+            <>
+              <MenuItemButton onSelect={() => runAndClose(onShowAbout)}>
+                {t("menu.help.about")}
+              </MenuItemButton>
+              {version ? (
+                <>
+                  <div className="menu__separator" role="separator" />
+                  <div className="menu__info" role="presentation">
+                    {t("status.version", { version })}
+                  </div>
+                </>
+              ) : null}
+            </>
           ) : null}
         </div>
       ) : null}

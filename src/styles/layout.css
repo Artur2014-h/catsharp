@@ -1,6 +1,6 @@
 .app-shell {
   display: grid;
-  grid-template-rows: var(--menubar-height) var(--toolbar-height) minmax(0, 1fr) var(--statusbar-height);
+  grid-template-rows: var(--menubar-height) minmax(0, 1fr) var(--statusbar-height);
   height: 100%;
   overflow: hidden;
   background: var(--color-bg-app);
@@ -22,10 +22,18 @@
 .menubar__brand {
   display: flex;
   align-items: center;
+  gap: var(--space-1);
   padding-right: var(--space-2);
   color: var(--color-accent);
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
+}
+
+.menubar__brand-logo {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--color-accent);
 }
 
 .menu {
@@ -51,32 +59,6 @@
 
 .menubar__button:active {
   background: var(--color-bg-active);
-}
-
-/* Toolbar: compact groups separated by a thin divider */
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-2);
-  background: var(--color-bg-toolbar);
-  border-bottom: 1px solid var(--color-border);
-  overflow: hidden;
-}
-
-.toolbar__group {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.toolbar__separator {
-  flex: none;
-  width: 1px;
-  height: 18px;
-  margin: 0 var(--space-1);
-  background: var(--color-border);
 }
 
 /* Workbench grid: resizable left side panel + own resize column + editor.

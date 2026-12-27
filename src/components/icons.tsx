@@ -27,21 +27,10 @@ function IconBase({ children, ...props }: IconProps & { children: ReactNode }) {
   );
 }
 
-export function SidebarIcon(props: IconProps) {
+export function CatLogoIcon(props: IconProps) {
   return (
-    <IconBase {...props}>
-      <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
-      <path d="M6 2.5v11" />
-      <rect x="2.5" y="3.5" width="3" height="9" fill="currentColor" stroke="none" opacity="0.28" />
-    </IconBase>
-  );
-}
-
-export function TerminalIcon(props: IconProps) {
-  return (
-    <IconBase {...props}>
-      <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
-      <path d="M4 6l2.5 2L4 10M8.5 10.5H12" />
+    <IconBase {...props} fill="currentColor" stroke="none">
+      <path d="M2.5 2.2 5.9 4.1C6.6 3.9 7.3 3.8 8 3.8s1.4.1 2.1.3l3.4-1.9c.6-.2 1.1.3.9.9l-.8 3.8c.8 1 1.4 2.2 1.4 3.6 0 2.9-2.9 4.9-7 4.9s-7-2-7-4.9c0-1.4.6-2.6 1.4-3.6l-.8-3.8c-.2-.6.3-1.1.9-.9Z" />
     </IconBase>
   );
 }
@@ -149,31 +138,3 @@ export function OpenIcon(props: IconProps) {
   );
 }
 
-export function SaveIcon(props: IconProps) {
-  return (
-    <IconBase {...props}>
-      <path d="M2.5 2.5h9l2 2v9h-11Z" />
-      <path d="M5 2.5v3.5h5V2.5" />
-      <rect x="4.5" y="9" width="7" height="4.5" rx=".5" />
-    </IconBase>
-  );
-}
-
-export function SaveAsIcon(props: IconProps) {
-  return (
-    <IconBase {...props}>
-      <path d="M2.5 2.5h7l2 2v3.2" />
-      <path d="M2.5 2.5v11h5" />
-      <path d="M5 2.5v3h4.2v-3" />
-      <path d="M12.5 7.6 14 9.1l-4 4-2 .5.5-2Z" />
-    </IconBase>
-  );
-}
-
-export function CloseIcon(props: IconProps) {
-  return (
-    <IconBase {...props}>
-      <path d="M4 4l8 8M12 4l-8 8" />
-    </IconBase>
-  );
-}

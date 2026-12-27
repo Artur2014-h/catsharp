@@ -2,6 +2,32 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createPortal } from "react-dom";
 
 import { useI18n } from "../i18n";
+import { useTooltip } from "./Tooltip";
+
+function ToastCloseButton({
+  ariaLabel,
+  tooltipText,
+  onClick,
+}: {
+  ariaLabel: string;
+  tooltipText: string;
+  onClick: () => void;
+}) {
+  const tooltip = useTooltip<HTMLButtonElement>(tooltipText);
+  return (
+    <button
+      {...tooltip.triggerProps}
+      ref={tooltip.ref}
+      type="button"
+      className="toast__close"
+      aria-label={ariaLabel}
+      title={tooltip.title}
+      onClick={onClick}
+    >
+      ×
+    </button>
+  );
+}
 
 export type ToastKind = "success" | "error" | "warning" | "info";
 
@@ -84,15 +110,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 >
                   <span className="toast__indicator" aria-hidden="true" />
                   <span className="toast__message">{toast.message}</span>
-                  <button
-                    type="button"
-                    className="toast__close"
-                    aria-label={t("toast.dismiss")}
-                    title={t("common.dismiss")}
+                  <ToastCloseButton
+                    ariaLabel={t("toast.dismiss")}
+                    tooltipText={t("common.dismiss")}
                     onClick={() => dismiss(toast.id)}
-                  >
-                    ×
-                  </button>
+                  />
                 </div>
               ))}
             </div>,

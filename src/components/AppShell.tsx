@@ -13,13 +13,13 @@ import { Modal } from "./Modal";
 import { ResizableSidePanel, useResizablePanel } from "./SidePanel";
 import { StatusBar } from "./StatusBar";
 import { useToast } from "./Toast";
-import { Toolbar } from "./Toolbar";
+import { CatLogoIcon } from "./icons";
 
-/** Main application shell: menu, toolbar, fixed panels, editor area and status bar. */
+/** Main application shell: menu, fixed panels, editor area and status bar. */
 export function AppShell() {
   const { settings, loadError, setTheme, setLanguage } = useSettings();
   const documents = useDocuments();
-  const { document, dirty, busy } = documents;
+  const { document, dirty } = documents;
   const { t } = useI18n();
   const toast = useToast();
   const sidebarPanel = useResizablePanel();
@@ -93,27 +93,13 @@ export function AppShell() {
         onOpenFile={() => void documents.openExternalFile()}
         onSaveFile={() => void documents.save()}
         onSaveAsFile={() => void documents.saveAs()}
-        onCloseFile={() => void documents.close()}
-        canSave={canSave}
-        canSaveAs={canSaveAs}
-        canClose={canClose}
-      />
-      <Toolbar
-        sidebarVisible={sidebarVisible}
-        terminalVisible={terminalVisible}
-        onToggleSidebar={toggleSidebar}
-        onToggleTerminal={toggleTerminal}
-        onNewFile={() => void documents.newUntitled()}
-        onOpenFile={() => void documents.openExternalFile()}
-        onSaveFile={() => void documents.save()}
-        onSaveAsFile={() => void documents.saveAs()}
         onReloadFile={() => void documents.reload()}
         onCloseFile={() => void documents.close()}
         canSave={canSave}
         canSaveAs={canSaveAs}
         canReload={canReload}
         canClose={canClose}
-        busy={busy}
+        version={versionLabel}
       />
 
       <div className={`workbench${sidebarVisible ? "" : " workbench--sidebar-hidden"}`}>
@@ -230,7 +216,10 @@ export function AppShell() {
           </button>
         }
       >
-        <p className="about__name">{t("app.name")}</p>
+        <div className="about__brand">
+          <CatLogoIcon className="about__logo" />
+          <p className="about__name">{t("app.name")}</p>
+        </div>
         <p>{t("about.description")}</p>
         {appInfo ? (
           <p className="about__version">{t("about.version", { version: versionLabel ?? appInfo.version })}</p>

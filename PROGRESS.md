@@ -2,7 +2,7 @@
 
 Обновлено: 2026-12-27
 Текущая рабочая директория: `C:\Users\arthu\Desktop\catsharp`
-Текущая версия: **v0.3.2** (semver в метаданных: `0.3.2`; Pre-release `v0.{stage}.{hotfix}`, Stage 3 завершён, hotfix `2`)
+Текущая версия: **v0.3.3** (semver в метаданных: `0.3.3`; Pre-release `v0.{stage}.{hotfix}`, Stage 3 завершён, hotfix `3`)
 
 ## Текущий этап Roadmap
 
@@ -11,6 +11,7 @@
 **Этап 3 «WinFs и файловая подсистема» — ЗАВЕРШЁН (18/18 задач, 100% этапа).**
 **Hotfix v0.3.1 «UI: боковые панели и иконки» — ЗАВЕРШЁН (12/12 задач, 100% hotfix).**
 **Hotfix v0.3.2 «UI: организация кнопок и меню» — ЗАВЕРШЁН (10/10 задач, 100% hotfix).**
+**Hotfix v0.3.3 «UI: меню, подсказки и логотип» — ЗАВЕРШЁН (12/12 задач, 100% hotfix).**
 
 Общий прогресс Roadmap: **3/15 этапов завершено (20,0%)** — считается по полностью завершённым и проверенным этапам.
 Следующий этап — **Этап 4 «Редактор документов»**; не начат (ожидает отдельного разрешения пользователя).
@@ -28,6 +29,66 @@
 - Проверки версионирования v0.3.1: `npm run verify:stage1` — OK (typecheck; 60/60 frontend-тестов в 9 файлах; build; bindings актуальны; versions `0.3.1`; cargo check; 50/50 Rust-тестов; fmt); `cargo clippy --workspace --all-targets -- -D warnings` — OK. Stage 4 не начат; версия `v0.4.0` — только после его завершения.
 - Hotfix v0.3.2 (2026-12-27): **`v0.3.2`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock` (через Cargo), `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура версии), `docs/BUILD_AND_RELEASE.md`, `docs/ROADMAP.md`, `README.md`, `PROGRESS.md`.
 - Проверки версионирования v0.3.2: `npm run verify:stage1` — OK (typecheck; 75/75 frontend-тестов в 11 файлах; build; bindings актуальны; versions `0.3.2`; cargo check; 50/50 Rust-тестов; fmt); `cargo clippy --workspace --all-targets -- -D warnings` — OK; `npx tauri build --debug --no-bundle` — OK (`target/debug/catsharp.exe`, 0.3.2); runtime CDP smoke — OK. Stage 4 не начат; версия `v0.4.0` — только после его завершения.
+- Hotfix v0.3.3 (2026-12-27): **`v0.3.3`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock` (через Cargo), `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура версии), `docs/{BUILD_AND_RELEASE,ROADMAP,ARCHITECTURE,MODULES,PROJECT_STRUCTURE,DEVELOPER_GUIDE}.md`, `README.md`, `PROGRESS.md`.
+- Проверки версионирования v0.3.3: `npm run verify:stage1` — OK (typecheck; 84/84 frontend-тестов в 12 файлах; build; bindings актуальны; versions `0.3.3`; cargo check; 50/50 Rust-тестов; fmt); `cargo clippy --workspace --all-targets -- -D warnings` — OK; `npx tauri build --debug --no-bundle` — OK (`target/debug/catsharp.exe`, 0.3.3); runtime CDP smoke — OK. Stage 4 не начат; версия `v0.4.0` — только после его завершения.
+
+---
+
+## Hotfix v0.3.3 — UI: меню, подсказки и логотип (ЗАВЕРШЁН 2026-12-27)
+
+### Выполненные задачи (12/12)
+
+- [x] **Инвентаризация:** `PROGRESS.md`, `docs/ROADMAP.md`, `AppShell`, `MenuBar`, `Toolbar`, `IconButton`, `SidePanel`, `Modal`, `Toast`, `App`, `icons.tsx`, `i18n/{en,ru}.ts`, CSS-токены/стили, тесты и ресурсы `src-tauri/icons/*`, все места нативного `title` и отображения бренда/версии. Подтверждено: отдельная панель `Toolbar` временно содержит 8 основных кнопок (2 панели + 6 редактора), нативные `title` стоят у `IconButton`, закрытия `Modal`/`Toast`, разделителя панели и служебных подписей; изображения-логотипа в UI не было (только текст `cat#`).
+- [x] **Меню «Файл»:** все действия редактора перенесены в `MenuBar` с прежними обработчиками `documents.*` из `AppShell`: New File, Open File…, Save, Save As…, Reload, Close document; группы разделены двумя `.menu__separator` (создание/открытие, сохранение, перечитывание/закрытие). `Reload` добавлен как `menuitem` с `canReload = document && kind !== "untitled"` (disabled для untitled/без документа), `Save` — `canSave`, `Save As…`/`Close document` — при наличии документа. Клавиатура (стрелки/Home/End/Tab/Escape), focus первого доступного пункта, закрытие кликом вне и возврат фокуса на триггер сохранены; `runAndClose` закрывает меню и вызывает существующий обработчик.
+- [x] **Меню «Вид»:** единственное основное управление видимостью боковой панели и терминала — пункты `menuitemcheckbox` «Sidebar»/«Terminal» с `aria-checked`; переключение реально скрывает/показывает панель (и разделитель боковой панели), сохраняет ширину и закрывает меню. Группы выбора темы и языка оставлены без изменений; в заголовках панелей дублирующих кнопок нет.
+- [x] **Меню «Справка»:** существующий пункт «О программе cat#» и информационная строка текущей версии (`status.version`, данные из `getAppInfo`, без новой команды) под разделителем. Строка версии — некликабельный `.menu__info` (`role="presentation"`), а не кнопка/пункт меню; новых help-разделов, ссылок и команд не добавлено.
+- [x] **Удаление Toolbar и очистка:** `Toolbar` удалён из `AppShell`, файл `src/components/Toolbar.tsx` удалён; сетка `.app-shell` снова из трёх строк (`menubar / workbench / statusbar`), удалены `.toolbar`, `.toolbar__group`, `.toolbar__separator`, токены `--toolbar-height` и `--color-bg-toolbar` (light/dark/media), неиспользуемые `SidebarIcon`/`TerminalIcon`/`SaveIcon`/`SaveAsIcon`/`CloseIcon` и toolbar-ключи i18n. Пустой панели/строки сетки не осталось; `FileTree` сохраняет собственную группу `role="toolbar"` для операций workspace.
+- [x] **Единая система подсказок:** новый `src/components/Tooltip.tsx`: `TOOLTIP_DELAY_MS = 250` (одна константа для всех кнопок), `TooltipProvider` с одним общим `setTimeout` и одним портальным слоем `role="tooltip"`. Хук `useTooltip(text)` даёт `ref`, обработчики mouseenter/leave, focus/blur, mousedown, keydown (скрытие по Escape/Enter/Space) и `aria-describedby` только пока подсказка видима. Провайдер немедленно скрывает старую подсказку и отменяет отложенный таймер при быстром переходе на другую кнопку, скрывает всё при уходе/blur/mousedown/Escape/scroll/resize/blur окна; позиция считается `computeAnchoredPosition` (fixed, gap 6, padding 4, переворот/сдвиг/зажим), обновляется при scroll/resize. Вне провайдера `useTooltip` возвращает нативный `title` как fallback для изолированных компонентов/тестов.
+- [x] **Интеграция подсказок:** `App` обёрнут в `TooltipProvider`; `IconButton` (все иконки Проводника) переведён на `useTooltip`; кнопки закрытия `Modal` и `Toast` также используют `useTooltip`; в приложении у стандартных кнопок нет одновременно нативного `title` и кастомной подсказки. Добавлен токен `--z-tooltip: 1150` и стиль `.tooltip` на существующих токенах (surface/border/text/font/shadow). Служебные `title` у разделителя панели/имени файла/пути/метаданных не являются кнопками и оставлены как нативные.
+- [x] **Логотип в UI:** в `icons.tsx` добавлен `CatLogoIcon` — минималистичный заполненный силуэт головы кота с ушами на сетке 16×16 (`fill="currentColor"`, `stroke="none"`, `aria-hidden`, без эмодзи/растра/внешних библиотек). Используется в `.menubar__brand` (логотип + текст `cat#`, `aria-hidden`) и в модальном окне «О программе» (`.about__brand`: логотип 36px + название); цвет наследуется от `--color-accent`, поэтому логотип читается в светлой и тёмной теме. Добавлены стили `.menubar__brand-logo`, `.about__brand`, `.about__logo`.
+- [x] **Ресурсы приложения:** `src-tauri/icons/icon.png` (256×256, 32bpp ARGB, синяя скруглённая плитка + белый силуэт кота), `src-tauri/icons/icon.ico` (256×256, PNG-in-ICO на основе того же изображения) и исходник `src-tauri/icons/icon.svg` обновлены; конфигурация Tauri (`bundle.active=false`, имя `cat#`) не менялась, сборка использует существующий `icon.ico`.
+- [x] **i18n RU/EN:** `menu.file.new/open/reload/close` получили полные локализованные названия действий («New File / Open File… / Reload / Close document», «Новый файл / Открыть файл… / Перечитать / Закрыть документ»), `menu.file.save/saveAs` без изменений; неиспользуемые `toolbar.*` и `editor.action.*`/`editor.actions.aria` удалены, паритет ключей и плейсхолдеров сохранён. RU/EN-подписи меню, справки, версии и подсказок проверены тестами.
+- [x] **Тесты:** новый `src/components/Tooltip.test.tsx` (6 тестов: константа задержки; появление после 250 мс, `aria-describedby`, скрытие на leave; RU/EN, focus/blur, Escape, Enter/Space, mousedown; отсутствие устаревшей подсказки при быстром переходе и немедленное скрытие старой; scroll/blur окна и disabled-кнопка; fallback нативного `title` вне провайдера). `App.test.tsx` обновлён под меню (6 действий File, разделители, disabled-состояния, клавиатура/Escape/focus, RU-набор; реальные обработчики New/Open/Save/Close; View-переключатели с `aria-checked` и реальным show/hide) и дополнен 3 тестами hotfix v0.3.3: векторный логотип в menubar/About и `currentColor`; версия в «Справка» без кликабельной команды и без лишних пунктов; кастомная подсказка в приложении (hover/focus/leave/blur и кнопка закрытия Modal). Итого 12 файлов, 84/84 frontend-теста (было 11/75).
+- [x] **Документация/версия:** обновлены `PROGRESS.md`, `docs/{ROADMAP,ARCHITECTURE,MODULES,PROJECT_STRUCTURE,DEVELOPER_GUIDE,BUILD_AND_RELEASE}.md`, `README.md`; версия `0.3.3`/`v0.3.3` синхронизирована в `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock` (через Cargo), `src-tauri/tauri.conf.json`, фикстуре/ожиданиях `App.test.tsx`.
+
+### Проверки hotfix v0.3.3 (после bump до 0.3.3)
+
+| Проверка | Результат |
+|---|---|
+| `npm run typecheck` | OK |
+| `npm run test` (Vitest 5.1.2, jsdom) | OK: 12 файлов, 84/84 теста |
+| `npm run build` | OK (Vite; прежнее предупреждение о chunk >500 kB не блокирует) |
+| `npm run check:bindings` | OK, bindings актуальны (Rust-контракты не менялись) |
+| `npm run check:versions` | OK: `versions match: 0.3.3` |
+| `npm run verify:stage1` | OK (typecheck, 12 файлов / 84/84 frontend-теста, build, bindings актуальны, versions `0.3.3`, cargo check, 50/50 Rust-тестов, fmt) |
+| `cargo check --workspace --all-targets` | OK, без предупреждений |
+| `cargo test --workspace` | OK: 50/50 (`cat-core` 47, `cat-desktop` 3) |
+| `cargo fmt --all -- --check` | OK |
+| `cargo clippy --workspace --all-targets -- -D warnings` | OK |
+| `npx tauri build --debug --no-bundle` | OK: `target/debug/catsharp.exe` (0.3.3) |
+| Frontend hotfix coverage | OK: удалён Toolbar, 6 действий только в File, 2 переключателя только в View, About+версия в Help; реальные обработчики/disabled/пустое состояние; тултипы с общей задержкой 250 мс, aria/focus/leave/stale/fallback; логотип-кот в menubar/About/currentColor; RU/EN паритет |
+| Runtime CDP smoke (embedded debug, 0.3.3, RU-локаль ОС) | OK: `Версия v0.3.3` в статусе/Help/About, `app-shell` — 3 строки (menubar/workbench/statusbar), `.toolbar`/Main toolbar отсутствуют, в `.editor-header` 0 кнопок, Проводник — 10 SVG-иконок без нативного `title`; бренд `cat#` с inline-SVG 16×16 `currentColor`; «Файл»: «Новый файл, Открыть файл…, Сохранить, Сохранить как…, Перечитать, Закрыть документ», 2 разделителя, «Перечитать» disabled для untitled, `position:fixed`, left=left триггера (65.2875), top=trigger.bottom+2 (31.2); «Вид»: `aria-checked` Sidebar/Terminal синхронизирован, Sidebar скрывает панель+разделитель и возвращает ширину 260px, Terminal показывает/скрывает панель без дублирующих кнопок; «Справка»: только «О программе cat#» + некликабельная строка «Версия v0.3.3», 1 разделитель; About с тем же SVG-логотипом, `aria-labelledby`, фокусом и Escape; кастомная подсказка «Открыть папку…»: нет `title`/мгновенного показа, через 340 мс `role=tooltip` с `aria-describedby=id`, fixed/visible, скрытие на mouseout; «Новый файл» → `Untitled 2`, «Закрыть документ» → «Документ не открыт», New/Open активны, Save/Save As/Reload/Close disabled, 0 кнопок в редакторе; WM_CLOSE — штатный выход |
+
+### Решения/ошибки hotfix v0.3.3
+
+1. **Меню — единственное основное место действий:** `Toolbar` удалён, а не скрыт; действия редактора теперь только в «Файл», видимость панелей — только в «Вид», справка/версия — в «Справка». `FileTree` не дублирует редактор: его `New File` создаёт файл в workspace, а `New File` меню — новый untitled-документ (разные обработчики и подписи в разных областях).
+2. **Версия в «Справка» без новой функции:** используется уже загружаемый `AppInfo.version` (тот же источник, что у статус-бара/About) и существующий шаблон `status.version`; строка оформлена как `div.menu__info`, чтобы не быть ложной командой для скринридера и клавиатуры.
+3. **Подсказки без локальных таймеров:** вся задержка и жизненный цикл — в одном `TooltipProvider`; компоненты только подключают `useTooltip`. Один таймер отменяется при новом показе/скрытии, поэтому быстрый проход по кнопкам не оставляет чужих/устаревших подсказок; `aria-describedby` выставляется только на активной кнопке. Вне провайдера сохранён `title`, поэтому существующие изолированные тесты `FileTree`/`Modal`/`Toast` остаются валидными.
+4. **Логотип:** `CatLogoIcon` — заполненный SVG-силуэт на той же сетке 16×16 и `currentColor`, поэтому нет зависимости от темы/размера; для ресурсов приложения использован тот же контур (плитка `#0067c0`, белый силуэт) в `icon.svg`, `icon.png` и `icon.ico`. Иконки не подключены как UI-картинки и не тянут внешних ассетов; CSP/ресурсы Tauri не расширялись.
+5. **Очистка без изменения контрактов:** удалены только ставшие неиспользуемыми UI-ключи/иконки/токены/стили Toolbar; WinFs, команды, права, CSP, схема настроек и БД не менялись (Rust — только bump версии).
+
+### Новые/изменённые файлы hotfix v0.3.3
+
+- **Новые:** `src/components/Tooltip.tsx`, `src/components/Tooltip.test.tsx`, `src-tauri/icons/icon.svg`.
+- **Изменённые:** `src/App.tsx`, `src/components/{AppShell,MenuBar,IconButton,Modal,Toast,icons}.tsx`, `src/i18n/{en,ru}.ts`, `src/styles/{components,layout,tokens}.css`, `src/App.test.tsx`, `src-tauri/icons/{icon.png,icon.ico}`, `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `src-tauri/tauri.conf.json`, `README.md`, `PROGRESS.md`, `docs/{ROADMAP,ARCHITECTURE,MODULES,PROJECT_STRUCTURE,DEVELOPER_GUIDE,BUILD_AND_RELEASE}.md`.
+- **Удалённые:** `src/components/Toolbar.tsx` (единственный удалённый файл; его заменяют существующие `MenuBar`/`Tooltip`).
+
+### Оставшиеся ограничения hotfix v0.3.3
+
+- Вкладки/split-редактор по-прежнему не реализованы (Stage 4 не начат); действия меню работают с одним активным документом и in-memory сессиями.
+- Ширина боковой панели не сохраняется между перезапусками (SQLite-персистентность — Stage 5, как в v0.3.1).
+- Нативные `title` остались у не-кнопочных служебных подписей (разделитель ширины панели, полный путь/имя/статус файла) — они не входят в систему подсказок стандартных кнопок.
+- Иконка приложения обновлена в `src-tauri/icons` для debug/exe; полноценные MSI/portable-бандлы и финальный релизный брендинг остаются задачей этапа сборки/релиза (Q-34, `bundle.active=false`).
 
 ---
 
@@ -374,3 +435,5 @@
 **Обновление после hotfix v0.3.1 (2026-12-27):** UI hotfix (изменяемая ширина боковой панели с обновлением Q-26, единый набор пиктограмм стандартных действий, открытие файлов одним кликом с сохранением dirty-сессий) завершён и проверен, версия `v0.3.1`. Этап 4 по-прежнему не начат; вкладки не добавлялись.
 
 **Обновление после hotfix v0.3.2 (2026-12-27):** UI hotfix (действия редактора в верхней панели, устранение дублирования имени/пути и кнопок, упорядоченная группа Проводника с «Закрыть папку» и защитой dirty-workspace, синхронизация Toolbar↔View, anchored-позиционирование выпадающих меню) завершён и проверен, версия `v0.3.2`. Этап 4 по-прежнему не начат; вкладки не добавлялись.
+
+**Обновление после hotfix v0.3.3 (2026-12-27):** UI hotfix (удаление Toolbar и перенос всех действий редактора в меню «Файл», видимости панелей — в «Вид», About+версия — в «Справка»; единые быстрые подсказки стандартных кнопок с общей задержкой 250 мс; векторный логотип-кот в menubar/About и ресурсах приложения) завершён и проверен, версия `v0.3.3`. Этап 4 по-прежнему не начат; вкладки не добавлялись.

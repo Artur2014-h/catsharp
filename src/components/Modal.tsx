@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { useTooltip } from "./Tooltip";
+
 const FOCUSABLE_SELECTOR = [
   "a[href]",
   "button:not([disabled])",
@@ -28,6 +30,7 @@ export function Modal({ open, title, closeLabel, onClose, children, actions }: M
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const closeTooltip = useTooltip<HTMLButtonElement>(closeLabel);
 
   useEffect(() => {
     if (!open) return;
@@ -103,10 +106,12 @@ export function Modal({ open, title, closeLabel, onClose, children, actions }: M
             {title}
           </h2>
           <button
+            {...closeTooltip.triggerProps}
+            ref={closeTooltip.ref}
             type="button"
             className="modal__close icon-button"
             aria-label={closeLabel}
-            title={closeLabel}
+            title={closeTooltip.title}
             onClick={onClose}
           >
             ×
