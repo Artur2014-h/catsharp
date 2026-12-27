@@ -78,6 +78,21 @@ function isPathInside(path: string, rel: string): boolean {
   return p === r || p.startsWith(`${r}/`);
 }
 
+function isDirtySession(session: DocumentSession): boolean {
+  return session.text !== session.baselineText;
+}
+
+type DocumentSession = {
+  /** Backend metadata/base stamp. `text` here stays the last loaded/saved baseline. */
+  document: LoadedDocument;
+  /** Current editor buffer (may contain unsaved edits). */
+  text: string;
+  /** Text at load/save time; `text !== baselineText` means dirty. */
+  baselineText: string;
+  /** Incremented when the buffer must be rebuilt from text (load/reload). */
+  revision: number;
+};
+
 type ModalState =
   | { kind: "discard"; name: string; resolve: (ok: boolean) => void }
   | { kind: "large"; name: string; size: string; resolve: (ok: boolean) => void }
@@ -110,37 +125,44 @@ export type DocumentsContextValue = {
 const DocumentsContext = createContext<DocumentsContextValue | null>(null);
 
 /**
- * Owns the single active document (Stage 3 keeps one editor buffer; tabs are
- * Stage 4). All file access goes through typed backend commands that accept
- * only opaque docIds and validated workspace-relative paths.
+ * Owns the open-document sessions and the single active editor buffer.
+ *
+ * Stage 3 exposes one editor area (tabs are Stage 4), but switching files must
+ * not discard unsaved edits: every opened document keeps its own text,
+ * baseline and dirty state in this store, keyed by opaque `docId`. Opening a
+ * file that is already in the store (or already registered in the backend)
+ * reactivates the same session instead of creating a duplicate. Explicit
+ * Close/Reload still ask before discarding dirty changes.
  */
 export function DocumentsProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
   const { t, formatError: formatAppError } = useI18n();
 
-  const [document, setDocumentState] = useState<LoadedDocument | null>(null);
-  const docRef = useRef<LoadedDocument | null>(null);
-  const [text, setTextState] = useState("");
-  const textRef = useRef("");
-  const baselineRef = useRef("");
-  const [dirty, setDirtyState] = useState(false);
-  const dirtyRef = useRef(false);
+  const [sessions, setSessionsState] = useState<Record<string, DocumentSession>>({});
+  const sessionsRef = useRef<Record<string, DocumentSession>>({});
+  const [activeId, setActiveIdState] = useState<string | null>(null);
+  const activeIdRef = useRef<string | null>(null);
+  const activeOrderRef = useRef<string[]>([]);
+
   const [busy, setBusyState] = useState(false);
   const busyRef = useRef(false);
-  const [revision, setRevision] = useState(0);
   const stampStatusRef = useRef<StampStatus>("unchanged");
 
   const [modalState, setModalState] = useState<ModalState | null>(null);
   const modalRef = useRef<ModalState | null>(null);
 
-  const setDocument = useCallback((next: LoadedDocument | null) => {
-    docRef.current = next;
-    setDocumentState(next);
+  const syncSessions = useCallback((next: Record<string, DocumentSession>) => {
+    sessionsRef.current = next;
+    setSessionsState(next);
   }, []);
 
-  const updateDirty = useCallback((next: boolean) => {
-    dirtyRef.current = next;
-    setDirtyState(next);
+  const activate = useCallback((docId: string | null) => {
+    activeIdRef.current = docId;
+    setActiveIdState(docId);
+    stampStatusRef.current = "unchanged";
+    if (docId) {
+      activeOrderRef.current = [...activeOrderRef.current.filter((id) => id !== docId), docId];
+    }
   }, []);
 
   const begin = useCallback((): boolean => {
@@ -200,46 +222,61 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     [showModal],
   );
 
-  const loadIntoEditor = useCallback(
-    (loaded: LoadedDocument) => {
-      setDocument(loaded);
-      textRef.current = loaded.text;
-      setTextState(loaded.text);
-      baselineRef.current = loaded.text;
-      updateDirty(false);
-      stampStatusRef.current = "unchanged";
-      setRevision((value) => value + 1);
-    },
-    [setDocument, updateDirty],
-  );
+  const getActiveSession = useCallback((): DocumentSession | null => {
+    const id = activeIdRef.current;
+    return id ? sessionsRef.current[id] ?? null : null;
+  }, []);
 
-  const clearEditor = useCallback(() => {
-    setDocument(null);
-    textRef.current = "";
-    setTextState("");
-    baselineRef.current = "";
-    updateDirty(false);
-    stampStatusRef.current = "unchanged";
-    setRevision((value) => value + 1);
-  }, [setDocument, updateDirty]);
-
-  const replaceDocument = useCallback(
-    (next: LoadedDocument) => {
-      const previous = docRef.current;
-      if (previous && previous.docId !== next.docId) {
-        // Discard confirmation has already happened; the old backend entry is
-        // released best-effort (failure only leaves an inert registry record).
-        void fileService.closeDocument(previous.docId).catch(() => {});
+  const removeSessions = useCallback(
+    (ids: string[], closeOnBackend: boolean): boolean => {
+      const removeSet = new Set(ids);
+      if (removeSet.size === 0) return false;
+      const next = { ...sessionsRef.current };
+      for (const id of ids) delete next[id];
+      sessionsRef.current = next;
+      setSessionsState(next);
+      activeOrderRef.current = activeOrderRef.current.filter((id) => !removeSet.has(id));
+      if (closeOnBackend) {
+        for (const id of ids) void fileService.closeDocument(id).catch(() => {});
       }
-      loadIntoEditor(next);
+      if (activeIdRef.current && removeSet.has(activeIdRef.current)) {
+        const nextActive = activeOrderRef.current[activeOrderRef.current.length - 1] ?? null;
+        activate(nextActive);
+      }
+      return true;
     },
-    [loadIntoEditor],
+    [activate],
   );
 
-  const confirmDiscard = useCallback(async (): Promise<boolean> => {
-    if (!dirtyRef.current) return true;
-    return askDiscard(docRef.current?.title ?? "");
-  }, [askDiscard]);
+  const adoptLoadedDocument = useCallback(
+    (loaded: LoadedDocument) => {
+      const existing = sessionsRef.current[loaded.docId];
+      if (existing) {
+        // Reopening a document must never overwrite unsaved edits. A clean
+        // session is refreshed from disk; a dirty one keeps its buffer.
+        if (!isDirtySession(existing)) {
+          const updated: DocumentSession = {
+            document: loaded,
+            text: loaded.text,
+            baselineText: loaded.text,
+            revision: existing.revision + 1,
+          };
+          syncSessions({ ...sessionsRef.current, [loaded.docId]: updated });
+        }
+        activate(loaded.docId);
+        return;
+      }
+      const session: DocumentSession = {
+        document: loaded,
+        text: loaded.text,
+        baselineText: loaded.text,
+        revision: 1,
+      };
+      syncSessions({ ...sessionsRef.current, [loaded.docId]: session });
+      activate(loaded.docId);
+    },
+    [activate, syncSessions],
+  );
 
   const ensureOpenable = useCallback(
     async (name: string, stat: FileStat): Promise<boolean> => {
@@ -269,11 +306,19 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     fileService
       .createUntitledDocument()
       .then((summary) => {
-        if (cancelled || docRef.current) {
+        if (cancelled || activeIdRef.current) {
           void fileService.closeDocument(summary.docId).catch(() => {});
           return;
         }
-        loadIntoEditor(summaryToLoaded(summary));
+        const loaded = summaryToLoaded(summary);
+        const session: DocumentSession = {
+          document: loaded,
+          text: "",
+          baselineText: "",
+          revision: 1,
+        };
+        syncSessions({ ...sessionsRef.current, [loaded.docId]: session });
+        activate(loaded.docId);
       })
       .catch((error: unknown) => {
         if (!cancelled) console.error("cat# failed to create the initial untitled document", error);
@@ -281,29 +326,40 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [loadIntoEditor]);
+  }, [activate, syncSessions]);
 
   const openWorkspaceFile = useCallback(
     async (relPath: string) => {
-      if (!(await confirmDiscard())) return;
+      if (busyRef.current) return;
+      // Single click on an already-open workspace file reactivates its buffer
+      // (including unsaved edits) without touching the backend again.
+      const wantedKey = pathKey(relPath);
+      const existing = Object.values(sessionsRef.current).find(
+        (session) =>
+          session.document.kind === "workspace" &&
+          pathKey(session.document.displayPath) === wantedKey,
+      );
+      if (existing) {
+        activate(existing.document.docId);
+        return;
+      }
       if (!begin()) return;
       try {
         const stat = await fileService.statWorkspace(relPath);
         const name = relPath.split("/").pop() ?? relPath;
         if (!(await ensureOpenable(name, stat))) return;
         const loaded = await fileService.openWorkspaceDocument(relPath);
-        replaceDocument(loaded);
+        adoptLoadedDocument(loaded);
       } catch (error) {
         reportError(error);
       } finally {
         end();
       }
     },
-    [begin, confirmDiscard, end, ensureOpenable, replaceDocument, reportError],
+    [activate, adoptLoadedDocument, begin, end, ensureOpenable, reportError],
   );
 
   const openExternalFile = useCallback(async () => {
-    if (!(await confirmDiscard())) return;
     if (!begin()) return;
     try {
       const grants = await fileService.pickExternalFiles();
@@ -312,68 +368,96 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       const stat = await fileService.statGrant(first.grantId);
       if (!(await ensureOpenable(first.displayName, stat))) return;
       const loaded = await fileService.openGrantDocument(first.grantId);
-      replaceDocument(loaded);
+      adoptLoadedDocument(loaded);
     } catch (error) {
       reportError(error);
     } finally {
       end();
     }
-  }, [begin, confirmDiscard, end, ensureOpenable, replaceDocument, reportError]);
+  }, [adoptLoadedDocument, begin, end, ensureOpenable, reportError]);
 
   const newUntitled = useCallback(async () => {
-    if (!(await confirmDiscard())) return;
     if (!begin()) return;
     try {
       const summary = await fileService.createUntitledDocument();
-      replaceDocument(summaryToLoaded(summary));
+      // Scratch untitled buffers that were never edited are replaced by the
+      // new one; dirty sessions stay in the store so no edits are lost.
+      const staleIds = Object.values(sessionsRef.current)
+        .filter(
+          (session) =>
+            session.document.docId !== summary.docId &&
+            session.document.kind === "untitled" &&
+            !isDirtySession(session),
+        )
+        .map((session) => session.document.docId);
+      removeSessions(staleIds, true);
+      adoptLoadedDocument(summaryToLoaded(summary));
     } catch (error) {
       reportError(error);
     } finally {
       end();
     }
-  }, [begin, confirmDiscard, end, replaceDocument, reportError]);
+  }, [adoptLoadedDocument, begin, end, removeSessions, reportError]);
 
   const reloadInternal = useCallback(async () => {
-    const current = docRef.current;
-    if (!current) return;
+    const session = getActiveSession();
+    if (!session) return;
+    const docId = session.document.docId;
     try {
-      const loaded = await fileService.loadDocument(current.docId);
-      loadIntoEditor(loaded);
+      const loaded = await fileService.loadDocument(docId);
+      const current = sessionsRef.current[docId];
+      if (!current) return;
+      const updated: DocumentSession = {
+        document: loaded,
+        text: loaded.text,
+        baselineText: loaded.text,
+        revision: current.revision + 1,
+      };
+      syncSessions({ ...sessionsRef.current, [docId]: updated });
       toast.info(t("documents.toast.reloaded", { name: loaded.title }));
     } catch (error) {
       reportError(error);
     }
-  }, [loadIntoEditor, reportError, t, toast]);
+  }, [getActiveSession, reportError, syncSessions, t, toast]);
 
   const reload = useCallback(async () => {
-    if (!docRef.current || busyRef.current) return;
-    if (!(await confirmDiscard())) return;
+    const session = getActiveSession();
+    if (!session || busyRef.current) return;
+    if (isDirtySession(session)) {
+      const discard = await askDiscard(session.document.title);
+      if (!discard) return;
+    }
     if (!begin()) return;
     try {
       await reloadInternal();
     } finally {
       end();
     }
-  }, [begin, confirmDiscard, end, reloadInternal]);
+  }, [askDiscard, begin, end, getActiveSession, reloadInternal]);
 
   const saveAs = useCallback(async () => {
-    const current = docRef.current;
-    if (!current || !begin()) return;
-    const textToSave = textRef.current;
+    const session = getActiveSession();
+    if (!session || !begin()) return;
+    const docId = session.document.docId;
+    const textToSave = session.text;
     try {
       const saved = await fileService.saveDocumentAs({
-        docId: current.docId,
+        docId,
         text: textToSave,
-        encoding: current.encoding,
-        eol: current.eol,
+        encoding: session.document.encoding,
+        eol: session.document.eol,
         draftId: null,
-        suggestedName: current.title,
+        suggestedName: session.document.title,
       });
       if (!saved) return;
-      const base = docRef.current ?? current;
-      setDocument(applySaved(base, saved));
-      baselineRef.current = textToSave;
-      if (textRef.current === textToSave) updateDirty(false);
+      const current = sessionsRef.current[docId];
+      if (!current) return;
+      const updated: DocumentSession = {
+        ...current,
+        document: applySaved(current.document, saved),
+        baselineText: textToSave,
+      };
+      syncSessions({ ...sessionsRef.current, [docId]: updated });
       stampStatusRef.current = "unchanged";
       toast.success(t("documents.toast.saved", { name: saved.title }));
     } catch (error) {
@@ -381,27 +465,32 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     } finally {
       end();
     }
-  }, [begin, end, reportError, setDocument, t, toast, updateDirty]);
+  }, [begin, end, getActiveSession, reportError, syncSessions, t, toast]);
 
   const saveInternal = useCallback(
     async (force: boolean): Promise<"saved" | "conflict" | "failed"> => {
-      const current = docRef.current;
-      if (!current) return "failed";
-      const textToSave = textRef.current;
+      const session = getActiveSession();
+      if (!session) return "failed";
+      const docId = session.document.docId;
+      const textToSave = session.text;
       try {
         const saved = await fileService.saveDocument({
-          docId: current.docId,
+          docId,
           text: textToSave,
-          encoding: current.encoding,
-          eol: current.eol,
-          expectedStamp: current.stamp,
+          encoding: session.document.encoding,
+          eol: session.document.eol,
+          expectedStamp: session.document.stamp,
           force,
           draftId: null,
         });
-        const base = docRef.current ?? current;
-        setDocument(applySaved(base, saved));
-        baselineRef.current = textToSave;
-        if (textRef.current === textToSave) updateDirty(false);
+        const current = sessionsRef.current[docId];
+        if (!current) return "failed";
+        const updated: DocumentSession = {
+          ...current,
+          document: applySaved(current.document, saved),
+          baselineText: textToSave,
+        };
+        syncSessions({ ...sessionsRef.current, [docId]: updated });
         stampStatusRef.current = "unchanged";
         toast.success(t("documents.toast.saved", { name: saved.title }));
         return "saved";
@@ -412,17 +501,17 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
         return "failed";
       }
     },
-    [formatAppError, setDocument, t, toast, updateDirty],
+    [formatAppError, getActiveSession, syncSessions, t, toast],
   );
 
   const save = useCallback(async () => {
-    const current = docRef.current;
-    if (!current || busyRef.current) return;
-    if (current.kind === "untitled") {
+    const session = getActiveSession();
+    if (!session || busyRef.current) return;
+    if (session.document.kind === "untitled") {
       await saveAs();
       return;
     }
-    if (current.readOnly) {
+    if (session.document.readOnly) {
       reportError(userError("ACCESS_DENIED"));
       return;
     }
@@ -431,7 +520,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       const result = await saveInternal(false);
       if (result !== "conflict") return;
       // Explicit user choice is required before overwriting; no auto-retry.
-      const choice = await askConflict(docRef.current?.title ?? current.title);
+      const choice = await askConflict(getActiveSession()?.document.title ?? session.document.title);
       if (choice === "overwrite") {
         await saveInternal(true);
       } else if (choice === "reload") {
@@ -440,50 +529,64 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     } finally {
       end();
     }
-  }, [askConflict, begin, end, reloadInternal, reportError, saveAs, saveInternal]);
+  }, [askConflict, begin, end, getActiveSession, reloadInternal, reportError, saveAs, saveInternal]);
 
   const close = useCallback(async () => {
-    const current = docRef.current;
-    if (!current || busyRef.current) return;
-    if (!(await confirmDiscard())) return;
+    const session = getActiveSession();
+    if (!session || busyRef.current) return;
+    const docId = session.document.docId;
+    if (isDirtySession(session)) {
+      const discard = await askDiscard(session.document.title);
+      if (!discard) return;
+    }
     if (!begin()) return;
     try {
       try {
-        await fileService.closeDocument(current.docId);
+        await fileService.closeDocument(docId);
       } catch (error) {
         if (toAppError(error).code !== "DOCUMENT_NOT_FOUND") throw error;
       }
-      clearEditor();
+      removeSessions([docId], false);
     } catch (error) {
       reportError(error);
     } finally {
       end();
     }
-  }, [begin, clearEditor, confirmDiscard, end, reportError]);
+  }, [askDiscard, begin, end, getActiveSession, removeSessions, reportError]);
 
   const setText = useCallback(
     (next: string) => {
-      textRef.current = next;
-      setTextState(next);
-      const nextDirty = next !== baselineRef.current;
-      if (nextDirty !== dirtyRef.current) updateDirty(nextDirty);
+      const docId = activeIdRef.current;
+      if (!docId) return;
+      const current = sessionsRef.current[docId];
+      if (!current || current.text === next) return;
+      const updated: DocumentSession = { ...current, text: next };
+      syncSessions({ ...sessionsRef.current, [docId]: updated });
     },
-    [updateDirty],
+    [syncSessions],
   );
 
   const noteWorkspaceRenamed = useCallback(
     (oldRel: string, newRel: string) => {
-      const current = docRef.current;
-      if (!current || current.kind !== "workspace") return;
-      const rebased = rebaseRelPath(current.displayPath, oldRel, newRel);
-      if (!rebased) return;
-      setDocument({
-        ...current,
-        displayPath: rebased,
-        title: rebased.split("/").pop() ?? current.title,
-      });
+      const next = { ...sessionsRef.current };
+      let changed = false;
+      for (const [id, session] of Object.entries(sessionsRef.current)) {
+        if (session.document.kind !== "workspace") continue;
+        const rebased = rebaseRelPath(session.document.displayPath, oldRel, newRel);
+        if (!rebased) continue;
+        next[id] = {
+          ...session,
+          document: {
+            ...session.document,
+            displayPath: rebased,
+            title: rebased.split("/").pop() ?? session.document.title,
+          },
+        };
+        changed = true;
+      }
+      if (changed) syncSessions(next);
     },
-    [setDocument],
+    [syncSessions],
   );
 
   const noteWorkspaceMoved = useCallback(
@@ -495,33 +598,41 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
 
   const noteWorkspaceDeleted = useCallback(
     (relPath: string) => {
-      const current = docRef.current;
-      if (!current || current.kind !== "workspace") return;
-      if (isPathInside(current.displayPath, relPath)) {
-        clearEditor();
+      const ids = Object.values(sessionsRef.current)
+        .filter(
+          (session) =>
+            session.document.kind === "workspace" &&
+            isPathInside(session.document.displayPath, relPath),
+        )
+        .map((session) => session.document.docId);
+      if (removeSessions(ids, false)) {
         toast.warning(t("documents.deletedOnDisk"));
       }
     },
-    [clearEditor, t, toast],
+    [removeSessions, t, toast],
   );
 
   const noteWorkspaceClosed = useCallback(() => {
-    const current = docRef.current;
-    if (current && current.kind === "workspace") {
-      clearEditor();
+    const ids = Object.values(sessionsRef.current)
+      .filter((session) => session.document.kind === "workspace")
+      .map((session) => session.document.docId);
+    if (removeSessions(ids, false)) {
       toast.info(t("documents.workspaceClosed"));
     }
-  }, [clearEditor, t, toast]);
+  }, [removeSessions, t, toast]);
 
   // External changes are detected on window focus (no background watcher).
   useEffect(() => {
     const onFocus = () => {
-      const current = docRef.current;
-      if (!current || current.kind === "untitled" || !current.stamp || busyRef.current) return;
+      const session = getActiveSession();
+      if (!session || session.document.kind === "untitled" || !session.document.stamp || busyRef.current) {
+        return;
+      }
+      const docId = session.document.docId;
       void fileService
-        .checkDocumentStamp(current.docId)
+        .checkDocumentStamp(docId)
         .then((status) => {
-          if (docRef.current?.docId !== current.docId) return;
+          if (activeIdRef.current !== docId) return;
           const previous = stampStatusRef.current;
           stampStatusRef.current = status;
           if (status !== "unchanged" && previous !== status) {
@@ -534,7 +645,13 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [t, toast]);
+  }, [getActiveSession, t, toast]);
+
+  const activeSession = activeId ? sessions[activeId] ?? null : null;
+  const document = activeSession?.document ?? null;
+  const text = activeSession?.text ?? "";
+  const dirty = activeSession ? isDirtySession(activeSession) : false;
+  const revision = activeSession?.revision ?? 0;
 
   const value = useMemo<DocumentsContextValue>(
     () => ({

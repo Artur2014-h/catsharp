@@ -36,6 +36,8 @@ export const ru: Record<MessageKey, string> = {
 
   "sidebar.title": "Проводник",
   "sidebar.placeholder": "Дерево файлов появится в следующих версиях.",
+  "sidebar.resizer.label": "Изменить ширину боковой панели",
+  "sidebar.resizer.hint": "Перетащите, чтобы изменить ширину. Двойной клик — сбросить.",
 
   "files.tree.aria": "Файлы рабочей папки",
   "files.actions.aria": "Действия с файлами",
@@ -94,7 +96,7 @@ export const ru: Record<MessageKey, string> = {
   "editor.action.save": "Сохранить",
   "editor.action.saveAs": "Сохранить как…",
   "editor.action.reload": "Перечитать",
-  "editor.action.close": "Закрыть",
+  "editor.action.close": "Закрыть документ",
   "editor.unsaved": "Есть несохранённые изменения",
   "editor.readOnly": "Только чтение",
   "editor.encoding.utf8": "UTF-8",

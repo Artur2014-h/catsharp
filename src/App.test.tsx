@@ -79,7 +79,7 @@ vi.mock("./services/files", () => ({
 
 const appInfoFixture: AppInfo = {
   name: "cat#",
-  version: "0.3.0",
+  version: "0.3.1",
   identifier: "com.catsharp.desktop",
   settingsSchemaVersion: 1,
   dbSchemaVersion: 1,
@@ -210,10 +210,22 @@ async function openNotesFromExplorer() {
 
   fireEvent.click(screen.getByRole("button", { name: "Open Folder…" }));
   const row = await screen.findByRole("treeitem", { name: "notes.txt" });
+  // Single click opens the file immediately; no double click is required.
   fireEvent.click(row);
-  fireEvent.doubleClick(row);
   await waitFor(() => expect(screen.getByTestId("document-title").textContent).toContain("notes.txt"));
 }
+
+const secondFixture: LoadedDocument_Serialize = {
+  docId: "doc-second",
+  title: "second.txt",
+  displayPath: "second.txt",
+  kind: "workspace",
+  text: "second\n",
+  encoding: "utf8",
+  eol: "lf",
+  stamp: { ...stampFixture, fileId: "9999-0001", size: 7, sha256: "c".repeat(64) },
+  readOnly: false,
+};
 
 describe("App Stage 2 shell", () => {
   it("renders menu, toolbar, fixed panels, editor and status bar", async () => {
@@ -226,7 +238,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Editor" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
     expect(document.querySelector(".cm-editor")).toBeTruthy();
-    expect(await screen.findByText("Version v0.3.0")).toBeTruthy();
+    expect(await screen.findByText("Version v0.3.1")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Show terminal" }));
     expect(screen.getByRole("heading", { name: "Terminal" })).toBeTruthy();
@@ -281,7 +293,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Редактор" })).toBeTruthy();
     expect(screen.getByText("Папка не открыта")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Открыть папку…" })).toBeTruthy();
-    expect(await screen.findByText("Версия v0.3.0")).toBeTruthy();
+    expect(await screen.findByText("Версия v0.3.1")).toBeTruthy();
     expect(document.documentElement.lang).toBe("ru");
 
     const saved = mocks.saveSettings.mock.calls[0]?.[0] as Settings;
@@ -292,7 +304,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "О программе cat#" }));
     const dialog = screen.getByRole("dialog", { name: "О программе cat#" });
     expect(dialog.textContent).toContain("Лёгкий текстовый редактор с возможностями минималистичной IDE.");
-    expect(dialog.textContent).toContain("Версия v0.3.0");
+    expect(dialog.textContent).toContain("Версия v0.3.1");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Switch back to English and verify menus/status flip back.
@@ -303,7 +315,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "English" }));
     expect(await screen.findByRole("heading", { name: "Explorer" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
-    expect(await screen.findByText("Version v0.3.0")).toBeTruthy();
+    expect(await screen.findByText("Version v0.3.1")).toBeTruthy();
     expect(document.documentElement.lang).toBe("en");
 
     const secondSave = mocks.saveSettings.mock.calls[1]?.[0] as Settings;
@@ -321,7 +333,7 @@ describe("App Stage 2 shell", () => {
 
     const dialog = screen.getByRole("dialog", { name: "About cat#" });
     expect(dialog.textContent).toContain("A lightweight text editor with minimalist IDE capabilities.");
-    expect(dialog.textContent).toContain("Version v0.3.0");
+    expect(dialog.textContent).toContain("Version v0.3.1");
     expect(document.activeElement).toBe(dialog.querySelector("[data-autofocus]"));
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -415,7 +427,9 @@ describe("App Stage 3 documents integration", () => {
 
     expect(mocks.statWorkspace).toHaveBeenCalledWith("notes.txt");
     expect(mocks.openWorkspaceDocument).toHaveBeenCalledWith("notes.txt");
-    expect(mocks.closeDocument).toHaveBeenCalledWith("doc-untitled-1");
+    // Opening another file keeps the previous (even clean) session in memory;
+    // nothing is discarded and no duplicate docId is created.
+    expect(mocks.closeDocument).not.toHaveBeenCalled();
     expect(screen.getByTestId("document-title").textContent).toBe("notes.txt");
     expect(screen.getByText("UTF-8")).toBeTruthy();
     expect(screen.getByText("LF")).toBeTruthy();
@@ -532,7 +546,7 @@ describe("App Stage 3 documents integration", () => {
     expect(screen.getAllByText("The file was changed by another application.")).toHaveLength(1);
   });
 
-  it("supports New from the File menu and asks before discarding unsaved edits", async () => {
+  it("creates a new untitled document from the File menu without discarding dirty buffers", async () => {
     await renderAppAndWait();
     await waitForInitialEditor();
 
@@ -542,17 +556,6 @@ describe("App Stage 3 documents integration", () => {
     });
     await waitFor(() => expect(screen.getByTestId("document-title").textContent).toContain("•"));
 
-    openFileMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "New" }));
-    const dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
-    expect(dialog.textContent).toContain("Untitled 1");
-    expect(mocks.createUntitledDocument).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByTestId("document-title").textContent).toContain("Untitled 1");
-    expect(mocks.createUntitledDocument).toHaveBeenCalledTimes(1);
-
     mocks.createUntitledDocument.mockResolvedValueOnce({
       ...untitledFixture,
       docId: "doc-untitled-2",
@@ -561,10 +564,101 @@ describe("App Stage 3 documents integration", () => {
     });
     openFileMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "New" }));
-    const confirm = await screen.findByRole("dialog", { name: "Unsaved changes" });
-    fireEvent.click(within(confirm).getByRole("button", { name: "Discard" }));
+    // Switching documents never prompts to discard: the dirty Untitled 1
+    // session stays in the store and the new buffer becomes active.
+    expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(screen.getByTestId("document-title").textContent).toContain("Untitled 2"));
-    expect(mocks.closeDocument).toHaveBeenCalledWith("doc-untitled-1");
+    expect(mocks.createUntitledDocument).toHaveBeenCalledTimes(2);
+    expect(mocks.closeDocument).not.toHaveBeenCalledWith("doc-untitled-1");
+    expect(screen.getByTestId("document-title").textContent).not.toContain("•");
+  });
+
+  it("asks before discarding unsaved edits only on explicit Close", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+
+    const view = editorView();
+    act(() => {
+      view.dispatch({ changes: { from: 0, insert: "unsaved" } });
+    });
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toContain("•"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Close document" }));
+    let dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
+    expect(dialog.textContent).toContain("Untitled 1");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.closeDocument).not.toHaveBeenCalled();
+    expect(screen.getByTestId("document-title").textContent).toContain("•");
+
+    fireEvent.click(screen.getByRole("button", { name: "Close document" }));
+    dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(mocks.closeDocument).toHaveBeenCalledWith("doc-untitled-1"));
+    expect(await screen.findByText("No document open")).toBeTruthy();
+    expect(screen.queryByTestId("document-title")).toBeNull();
+  });
+
+  it("opens files on single click and preserves unsaved edits across switches without duplicates", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+
+    mocks.pickWorkspace.mockResolvedValueOnce({ rootPath: "C:\\work\\demo" });
+    mocks.listWorkspace.mockResolvedValueOnce({
+      entries: [
+        { name: "notes.txt", relPath: "notes.txt", kind: "file" },
+        { name: "second.txt", relPath: "second.txt", kind: "file" },
+      ],
+    });
+    mocks.statWorkspace.mockImplementation(async (relPath: string) => ({
+      size: relPath === "notes.txt" ? 6 : 7,
+      isDirectory: false,
+      isReparse: false,
+      binary: false,
+    }));
+    mocks.openWorkspaceDocument.mockImplementation(async (relPath: string) =>
+      relPath === "notes.txt" ? { ...notesFixture } : { ...secondFixture },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Folder…" }));
+    const notesRow = await screen.findByRole("treeitem", { name: "notes.txt" });
+    const secondRow = screen.getByRole("treeitem", { name: "second.txt" });
+
+    // Single click opens notes.txt.
+    fireEvent.click(notesRow);
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("notes.txt"));
+    expect(notesRow.getAttribute("aria-selected")).toBe("true");
+
+    // Edit the buffer: it becomes dirty.
+    const notesView = editorView();
+    act(() => {
+      notesView.dispatch({ changes: { from: 0, insert: "edited " } });
+    });
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toContain("•"));
+
+    // Single click on another file switches immediately, without any discard
+    // dialog; the dirty notes session stays in memory.
+    fireEvent.click(secondRow);
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("second.txt"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByTestId("document-title").textContent).not.toContain("•");
+    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("second"));
+    expect(mocks.openWorkspaceDocument.mock.calls.filter(([p]) => p === "notes.txt")).toHaveLength(1);
+    expect(mocks.openWorkspaceDocument.mock.calls.filter(([p]) => p === "second.txt")).toHaveLength(1);
+    expect(document.querySelectorAll(".cm-editor")).toHaveLength(1);
+    expect(secondRow.getAttribute("aria-selected")).toBe("true");
+
+    // Clicking notes.txt again reactivates the same session: no backend open,
+    // no duplicate editor, text and dirty state are intact.
+    const notesAgain = screen.getByRole("treeitem", { name: "notes.txt" });
+    fireEvent.click(notesAgain);
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toContain("notes.txt"));
+    expect(screen.getByTestId("document-title").textContent).toContain("•");
+    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("edited hello"));
+    expect(mocks.openWorkspaceDocument.mock.calls.filter(([p]) => p === "notes.txt")).toHaveLength(1);
+    expect(document.querySelectorAll(".cm-editor")).toHaveLength(1);
+    expect(notesAgain.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("treeitem", { name: "second.txt" }).getAttribute("aria-selected")).toBe("false");
   });
 
   it("asks before opening large files and rejects binary files from the workspace", async () => {
@@ -586,7 +680,7 @@ describe("App Stage 3 documents integration", () => {
       isReparse: false,
       binary: false,
     });
-    fireEvent.doubleClick(bigRow);
+    fireEvent.click(bigRow);
     const dialog = await screen.findByRole("dialog", { name: "Large file" });
     expect(dialog.textContent).toContain("big.txt");
     expect(dialog.textContent).toContain("6.0 MB");
@@ -606,9 +700,100 @@ describe("App Stage 3 documents integration", () => {
       isReparse: false,
       binary: true,
     });
-    fireEvent.doubleClick(binRow);
+    fireEvent.click(binRow);
     const alert = await screen.findByText("The file is binary and cannot be opened as text.");
     expect(alert.closest(".toast")?.className).toContain("toast--error");
     expect(mocks.openWorkspaceDocument).not.toHaveBeenCalled();
+  });
+});
+
+describe("App UI hotfix v0.3.1", () => {
+  it("resizes the sidebar via its own separator, clamps width and keeps it across hide/show", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+
+    const aside = document.querySelector("#sidebar-panel") as HTMLElement;
+    const separator = screen.getByRole("separator", { name: "Resize sidebar" });
+    const editorArea = document.querySelector(".editor-area") as HTMLElement;
+    expect(aside.tagName).toBe("ASIDE");
+    expect(aside.getAttribute("aria-label")).toBe("Explorer");
+    expect(aside.style.width).toBe("260px");
+    expect(separator.getAttribute("aria-controls")).toBe("sidebar-panel");
+    expect(separator.getAttribute("aria-orientation")).toBe("vertical");
+    expect(separator.getAttribute("aria-valuemin")).toBe("200");
+    expect(separator.getAttribute("aria-valuemax")).toBe("480");
+    expect(separator.getAttribute("aria-valuenow")).toBe("260");
+    // Dedicated grid item between the panel and the editor, never an overlay.
+    expect(aside.nextElementSibling).toBe(separator);
+    expect(separator.nextElementSibling).toBe(editorArea);
+    expect(editorArea.classList.contains("editor-area")).toBe(true);
+
+    // Drag right by 80px; body gets the resize guard class while dragging.
+    expect(fireEvent.mouseDown(separator, { clientX: 260, button: 0 })).toBe(false);
+    expect(document.body.classList.contains("side-panel-resizing")).toBe(true);
+    fireEvent.mouseMove(window, { clientX: 340 });
+    expect(aside.style.width).toBe("340px");
+    expect(separator.getAttribute("aria-valuenow")).toBe("340");
+    fireEvent.mouseUp(window);
+    expect(document.body.classList.contains("side-panel-resizing")).toBe(false);
+    expect(aside.style.width).toBe("340px");
+
+    // Existing toolbar command hides/shows the whole panel + separator and
+    // the custom width survives the toggle.
+    fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
+    expect(screen.queryByRole("separator", { name: "Resize sidebar" })).toBeNull();
+    expect(document.querySelector("#sidebar-panel")).toBeNull();
+    expect(document.querySelector(".editor-area")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
+    const restoredAside = document.querySelector("#sidebar-panel") as HTMLElement;
+    expect(restoredAside.style.width).toBe("340px");
+    expect(screen.getByRole("separator", { name: "Resize sidebar" })).toBeTruthy();
+
+    // Extreme drags cannot collapse the panel or push the editor out.
+    const restoredSeparator = screen.getByRole("separator", { name: "Resize sidebar" });
+    fireEvent.mouseDown(restoredSeparator, { clientX: 340, button: 0 });
+    fireEvent.mouseMove(window, { clientX: 3000 });
+    expect(restoredAside.style.width).toBe("480px");
+    fireEvent.mouseUp(window);
+    expect(restoredSeparator.getAttribute("aria-valuenow")).toBe("480");
+
+    fireEvent.mouseDown(restoredSeparator, { clientX: 480, button: 0 });
+    fireEvent.mouseMove(window, { clientX: -3000 });
+    expect(restoredAside.style.width).toBe("200px");
+    fireEvent.mouseUp(window);
+    expect(restoredSeparator.getAttribute("aria-valuenow")).toBe("200");
+  });
+
+  it("renders compact editor actions as icon buttons with localized labels, tooltips and keyboard focus", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+
+    const actions = screen.getByRole("toolbar", { name: "Document actions" });
+    for (const name of ["New File", "Open File…", "Save", "Save As…", "Close document"]) {
+      const button = within(actions).getByRole("button", { name });
+      expect(button.getAttribute("title")).toBe(name);
+      expect(button.getAttribute("aria-label")).toBe(name);
+      expect(button.querySelector("svg")).toBeTruthy();
+      expect(button.textContent).toBe("");
+      expect(button.getAttribute("type")).toBe("button");
+      button.focus();
+      expect(document.activeElement).toBe(button);
+    }
+
+    // Localized tooltips and accessibility labels switch with the UI language.
+    openViewMenu();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Русский" }));
+    await screen.findByRole("heading", { name: "Проводник" });
+    const ruActions = screen.getByRole("toolbar", { name: "Действия с документом" });
+    for (const name of ["Новый файл", "Открыть файл…", "Сохранить", "Сохранить как…", "Закрыть документ"]) {
+      const button = within(ruActions).getByRole("button", { name });
+      expect(button.getAttribute("title")).toBe(name);
+      expect(button.querySelector("svg")).toBeTruthy();
+      expect(button.textContent).toBe("");
+    }
+    const ruSeparator = screen.getByRole("separator", { name: "Изменить ширину боковой панели" });
+    expect(ruSeparator.getAttribute("title")).toBe(
+      "Перетащите, чтобы изменить ширину. Двойной клик — сбросить.",
+    );
   });
 });

@@ -2,13 +2,14 @@
 
 Обновлено: 2026-12-27
 Текущая рабочая директория: `C:\Users\arthu\Desktop\catsharp`
-Текущая версия: **v0.3.0** (semver в метаданных: `0.3.0`; Pre-release `v0.{stage}.{hotfix}`, Stage 3 завершён, исправлений `0`)
+Текущая версия: **v0.3.1** (semver в метаданных: `0.3.1`; Pre-release `v0.{stage}.{hotfix}`, Stage 3 завершён, hotfix `1`)
 
 ## Текущий этап Roadmap
 
 **Этап 1 «Подготовка проекта» — ЗАВЕРШЁН (14/14 задач, 100% этапа).**
 **Этап 2 «Базовое окно и интерфейс» — ЗАВЕРШЁН (20/20 задач, 100% этапа).**
 **Этап 3 «WinFs и файловая подсистема» — ЗАВЕРШЁН (18/18 задач, 100% этапа).**
+**Hotfix v0.3.1 «UI: боковые панели и иконки» — ЗАВЕРШЁН (12/12 задач, 100% hotfix).**
 
 Общий прогресс Roadmap: **3/15 этапов завершено (20,0%)** — считается по полностью завершённым и проверенным этапам.
 Следующий этап — **Этап 4 «Редактор документов»**; не начат (ожидает отдельного разрешения пользователя).
@@ -22,6 +23,65 @@
 - После Stage 3: **`v0.3.0`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock` (через Cargo), `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура версии), `docs/BUILD_AND_RELEASE.md`, `docs/ROADMAP.md`, `README.md`, `PROGRESS.md`.
 - Stage 3 завершён 2026-12-27; `v0.3.0` установлена только после выполнения всех критериев и проверок Stage 3. Stage 4 не начат; версия `v0.4.0` — только после его завершения.
 - Проверки версионирования Stage 3: `npm run verify:stage1` — OK (typecheck; 51/51 frontend-тестов в 8 файлах; build; bindings актуальны; versions `0.3.0`; cargo check; 50/50 Rust-тестов; fmt); `cargo clippy --workspace --all-targets -- -D warnings` — OK; `npx tauri build --debug --no-bundle` — OK (`target/debug/catsharp.exe`, 0.3.0); runtime CDP smoke и Stage 1 probes 7/7 — OK; приложение закрывается штатно.
+- Hotfix v0.3.1 (2026-12-27): **`v0.3.1`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock` (через Cargo), `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура версии), `docs/BUILD_AND_RELEASE.md`, `docs/ROADMAP.md`, `README.md`, `PROGRESS.md`.
+- Проверки версионирования v0.3.1: `npm run verify:stage1` — OK (typecheck; 60/60 frontend-тестов в 9 файлах; build; bindings актуальны; versions `0.3.1`; cargo check; 50/50 Rust-тестов; fmt); `cargo clippy --workspace --all-targets -- -D warnings` — OK. Stage 4 не начат; версия `v0.4.0` — только после его завершения.
+
+---
+
+## Hotfix v0.3.1 — UI: боковые панели и иконки (ЗАВЕРШЁН 2026-12-27)
+
+### Выполненные задачи (12/12)
+
+- [x] Предварительная инвентаризация: `PROGRESS.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/CONFIGURATION.md`, `docs/PROJECT_STRUCTURE.md`, `docs/Q_COMPLIANCE.md`, существующие `AppShell`/`FileTree`/`Toolbar`/`MenuBar`/`Modal`, CSS-токены и layout, настройки/window-state (`SettingsStore`, `WindowStateStore`, SQLite `ui_state`) — готовых компонентов изменения размеров панелей не было, дублирующие компоненты не создавались.
+- [x] Изменение ширины боковой панели перетаскиванием: `src/components/SidePanel.tsx` — разделитель `role="separator"` в отдельной grid-колонке (`5px`, не оверлей), плавное изменение по `mousemove`, захват с `mousedown` + `preventDefault` (без выделения текста/drag элементов), глобальный `body.side-panel-resizing` (`cursor: col-resize`, `user-select: none`), визуальный индикатор при hover/focus/drag (линия `--color-border` → `--color-accent`), двойной клик — сброс к `260px`, клавиатура: стрелки (16px/48px с Shift), Home/End, Enter.
+- [x] Ограничения ширины: default `260px`, min `200px`, max `480px`; эффективный максимум `min(480, innerWidth - 320 - 5)` — редактор всегда сохраняет ≥320px, панель нельзя схлопнуть в 0/бесполезную ширину; при уменьшении окна ширина пересчитывается по `resize`, при увеличении восстанавливается предпочтительная; скрытие/показ существующей командой toolbar/View сохраняет выбранную ширину.
+- [x] Универсальная архитектура: `useResizablePanel` + `ResizableSidePanel` не зависят от `FileTree` (принимают произвольное содержимое и `panelId`/`panelLabel`/`label`/`hint`), подключаются к любой будущей левой панели (Search, Git и т.п.) без docking/перемещения панелей и без изменения основной компоновки; в `AppShell` панель оборачивает `panel-header` + `FileTree`.
+- [x] Решение по сохранению ширины: архитектура относит ширину панелей к состоянию сессии (SQLite `ui_state`, Q-41), а не к `settings.json`; новое поле схемы настроек v1 и второе хранилище не создавались — ширина живёт в памяти UI-сессии, персистентность в SQLite запланирована на Stage 5 и зафиксирована в `CONFIGURATION.md`/`ARCHITECTURE.md`.
+- [x] Единый набор пиктограмм `src/components/icons.tsx` (16×16, stroke 1.25, `currentColor`, rounded caps/joins, `aria-hidden`): проводник — New File (лист с плюсом), New Folder (папка с плюсом), Refresh (круговая стрелка), Open (лист со стрелкой), Rename (карандаш), Copy (два листа), Move (папка со стрелкой), Delete (корзина); редактор — New File, Open (папка), Save (дискета), Save As (дискета с карандашом), Reload (круговая стрелка), Close document (крестик); toolbar — Sidebar/Terminal переведены на общий набор.
+- [x] `src/components/IconButton.tsx`: компактная кнопка-иконка с обязательными локализованными `aria-label` и `title` (tooltip), `type="button"`, поддержкой `disabled`/`aria-pressed`/`onClick`, видимым `:focus-visible` (2px `--color-focus`), hover/active/disabled состояниями из существующих токенов; `IconButton--danger` для удаления (hover `--color-error`/`--color-error-bg`). Доступное текстовое имя сохранено в семантике (убран только видимый текст), RU/EN-подсказки.
+- [x] Замена текстовых кнопок на иконки: `FileTree` (панель действий из 7 иконок + Refresh в шапке workspace; Open Folder/Close Folder и текстовые кнопки модалок остались текстовыми как важные действия), `AppShell` (все 6 кнопок заголовка редактора; пустое состояние и модалки остались текстовыми), `Toolbar` (через `IconButton`/общий набор). Меню и названия разделов остались текстовыми.
+- [x] Единое правило для будущих разделов закреплено в `docs/ARCHITECTURE.md` §3, `docs/DEVELOPER_GUIDE.md` §3, `docs/MODULES.md`, `docs/Q_COMPLIANCE.md`: стандартные действия на компактных кнопках — общепринятые пиктограммы из единого набора; названия разделов/меню текстовые; важные действия могут иметь текст+иконку; опасные действия понятны; `aria-label`/tooltip/клавиатура/focus обязательны.
+- [x] Открытие файлов одним кликом: `FileTree.selectEntry` открывает файл сразу по одинарному клику (папка по клику раскрывается/сворачивается), выбранная строка получает `aria-selected` и визуальное выделение; `documents` store переведён на сессии открытых документов в памяти (`Record<docId, {document, text, baselineText, revision}>`, MRU-порядок): переключение файлов не показывает discard-модалку и не теряет несохранённый текст/dirty-состояние предыдущего документа; повторное открытие уже открытого workspace-файла (включая другой регистр) активирует существующую сессию без backend-вызова и без дубля; backend по-прежнему дедуплицирует workspace/external по реестру; `CodeMirrorEditor` пересоздаёт буфер только при смене `docKey`/`revision` (не на каждый ввод) и получает актуальный текст сессии при переключении. Явные Close/Reload по-прежнему спрашивают подтверждение при dirty; ошибки открытия показываются существующим Toast, большие файлы/конфликты — существующими Modal. Вкладки не реализовывались (Stage 4).
+- [x] Тесты: новый `src/components/SidePanel.test.tsx` (5 тестов: математика clamp/резерв редактора, произвольное содержимое + ARIA разделителя, drag с предотвращением выделения и clamp min/max, клавиатура/двойной клик, resize окна 480→395→480); `FileTree.test.tsx` обновлён на одиночный клик и проверку иконочных кнопок (`svg`, пустой текст, `aria-label`/`title`, RU/EN); `App.test.tsx` — 4 новых теста (интеграция разделителя + hide/show с сохранением ширины; иконки редактора, tooltip/focus и RU-локализация; сохранение dirty-текста при переключении файлов одним кликом без дублей; discard только при явном Close) и обновлённые ожидания New/больших файлов. Итого 60/60 в 9 файлах (было 51/51 в 8).
+- [x] Документация и версия: обновлены `PROGRESS.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/Q_COMPLIANCE.md` (Q-26), `docs/CONFIGURATION.md`, `docs/MODULES.md`, `docs/PROJECT_STRUCTURE.md`, `docs/DEVELOPER_GUIDE.md`, `docs/BUILD_AND_RELEASE.md`, `README.md`; версия `0.3.1`/`v0.3.1`.
+
+### Проверки hotfix v0.3.1 (после bump до 0.3.1)
+
+| Проверка | Результат |
+|---|---|
+| `npm run typecheck` | OK |
+| `npm run test` (Vitest 5.1.2, jsdom) | OK: 9 файлов, 60/60 тестов |
+| `npm run build` | OK; прежнее предупреждение Vite о chunk >500 kB не блокирует |
+| `npm run check:bindings` | OK, bindings актуальны (Rust-контракты не менялись) |
+| `npm run check:versions` | OK: `versions match: 0.3.1` |
+| `npm run verify:stage1` | OK (typecheck, 60/60 frontend, build, bindings, versions 0.3.1, cargo check, 50/50 Rust, fmt) |
+| `cargo check --workspace --all-targets` | OK, без предупреждений |
+| `cargo test --workspace` | OK: 50/50 (`cat-core` 47, `cat-desktop` 3) |
+| `cargo fmt --all -- --check` | OK |
+| `cargo clippy --workspace --all-targets -- -D warnings` | OK |
+| Frontend hotfix coverage | OK: resize мышью + clamp min/max, resize окна, drag-guard (предотвращение выделения/перетаскивания), скрытие/показ с сохранением ширины, ARIA разделителя, иконки/`aria-label`/`title`/focus, RU/EN-подсказки, одиночный клик по файлу/папке, сохранение dirty и отсутствие дублей, discard только при явном Close/Reload, существующие Toast/Modal для ошибок/больших файлов/конфликтов |
+| Rust/Stage 1–3 регрессия | OK: Rust-тесты 50/50 (Windows temp-dir, junction/reparse, path-атаки, save/conflict, grants, assets); ACL/capabilities/bindings/CSP не менялись; Tauri-команды и WinFs не изменялись |
+| Runtime CDP smoke (embedded debug, 0.3.1) | OK: `Untitled 1`, версия `v0.3.1`; разделитель `role=separator` (`aria-valuemin=200`, `aria-valuemax=480`, `aria-valuenow=260`, `tabIndex=0`, RU tooltip/hint), отдельная grid-колонка (aside → separator → editor); синтетический drag 260→380px обновил ширину и `aria-valuenow`, `mousedown` отменён (`defaultPrevented`), `body.side-panel-resizing` и класс dragging появились/исчезли; скрытие/показ toolbar сохранило ширину `380px`; кнопки редактора/toolbar — только SVG-иконки с локализованными `aria-label`/`title` без видимого текста; закрытие через WM_CLOSE штатное |
+
+### Решения/ошибки hotfix
+
+1. **Сохранение ширины:** не добавлять поле в строгую схему `settings.json` (schema v1, `deny_unknown_fields`) и не создавать второе хранилище/localStorage; по архитектуре ширина панелей — состояние сессии SQLite (Stage 5). Ширина сохраняется при hide/show и в пределах сессии приложения.
+2. **`CodeMirrorEditor`:** эффект создания `EditorView` больше не зависит от `initialText` (текст читается через ref только при смене `docKey`/`revision`), иначе переход на сессии с общим `documents.text` пересоздавал бы редактор на каждый keystroke.
+3. **`DocumentsProvider`:** один активный буфер и сессии в памяти; при switch файлов discard-модалка не показывается, dirty сохраняется; новые untitled закрывают только чистые untitled-сессии, dirty untitled остаются в памяти; ошибки/конфликты обрабатываются прежними Toast/Modal.
+4. **Разделитель:** вынесен в отдельную grid-колонку; `mousedown` с `preventDefault` + глобальный класс на `body` исключают выделение текста и drag элементов дерева; `mouseup`/размонтирование снимают listeners и класс.
+
+### Новые/изменённые файлы hotfix v0.3.1
+
+- **Новые:** `src/components/SidePanel.tsx`, `src/components/SidePanel.test.tsx`, `src/components/IconButton.tsx`, `src/components/icons.tsx`.
+- **Изменённые:** `src/components/{AppShell,Toolbar}.tsx`, `src/features/files/FileTree.tsx`, `src/features/files/FileTree.test.tsx`, `src/features/editor/CodeMirrorEditor.tsx`, `src/stores/documents.tsx`, `src/i18n/{en.ts,ru.ts}`, `src/styles/{layout.css,components.css}`, `src/App.test.tsx`, `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `src-tauri/tauri.conf.json`, `README.md`, `PROGRESS.md`, `docs/{ROADMAP,ARCHITECTURE,Q_COMPLIANCE,CONFIGURATION,MODULES,PROJECT_STRUCTURE,DEVELOPER_GUIDE,BUILD_AND_RELEASE}.md`.
+- **Удалённые файлы:** отсутствуют.
+
+### Оставшиеся ограничения hotfix v0.3.1
+
+- Ширина боковой панели не переживает перезапуск приложения: персистентность в SQLite `ui_state` относится к Stage 5 (Q-41); сейчас ширина — состояние UI-сессии.
+- Вкладок нет (Stage 4): в памяти может находиться несколько dirty-сессий, но визуально активен только один редактор; скрытая dirty-сессия рабочей папки возвращается кликом по тому же файлу в дереве, внешний файл — повторным выбором того же файла (backend вернёт тот же `docId`), dirty untitled остаётся в памяти до закрытия приложения/явного Close (отдельного списка скрытых документов без вкладок нет).
+- Нативные диалоги и реальный backend в hotfix не менялись; UI-тесты используют моки сервисов, Rust-тесты и `verify:stage1` зелёные.
+- Git-операции/коммиты не выполнялись; изменения Stage 3 и hotfix остаются в рабочем дереве.
 
 ---
 
@@ -250,3 +310,5 @@
 **Этап 2 «Базовое окно и интерфейс»** — выполнен 2026-12-27 (см. раздел выше). Следующий этап — **Этап 3 «WinFs и файловая подсистема»** по `docs/ROADMAP.md`; не начинать без отдельного разрешения пользователя.
 
 **Обновление после Stage 3 (2026-12-27):** Этап 3 «WinFs и файловая подсистема» завершён и проверен (см. раздел Stage 3 выше), версия `v0.3.0`. Следующий этап — **Этап 4 «Редактор документов»**; не начат, начинать только после отдельного разрешения пользователя.
+
+**Обновление после hotfix v0.3.1 (2026-12-27):** UI hotfix (изменяемая ширина боковой панели с обновлением Q-26, единый набор пиктограмм стандартных действий, открытие файлов одним кликом с сохранением dirty-сессий) завершён и проверен, версия `v0.3.1`. Этап 4 по-прежнему не начат; вкладки не добавлялись.

@@ -7,8 +7,11 @@ import { useI18n } from "../i18n";
 import { getAppInfo } from "../services/app";
 import { useDocuments } from "../stores/documents";
 import { useSettings } from "../stores/settings";
+import { IconButton } from "./IconButton";
+import { CloseIcon, NewFileIcon, OpenIcon, RefreshIcon, SaveAsIcon, SaveIcon } from "./icons";
 import { MenuBar } from "./MenuBar";
 import { Modal } from "./Modal";
+import { ResizableSidePanel, useResizablePanel } from "./SidePanel";
 import { StatusBar } from "./StatusBar";
 import { useToast } from "./Toast";
 import { Toolbar } from "./Toolbar";
@@ -20,6 +23,7 @@ export function AppShell() {
   const { document, dirty, busy } = documents;
   const { t } = useI18n();
   const toast = useToast();
+  const sidebarPanel = useResizablePanel();
 
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [terminalVisible, setTerminalVisible] = useState(false);
@@ -102,7 +106,17 @@ export function AppShell() {
 
       <div className={`workbench${sidebarVisible ? "" : " workbench--sidebar-hidden"}`}>
         {sidebarVisible ? (
-          <aside className="sidebar" aria-label={t("sidebar.title")}>
+          <ResizableSidePanel
+            panelId="sidebar-panel"
+            panelLabel={t("sidebar.title")}
+            label={t("sidebar.resizer.label")}
+            hint={t("sidebar.resizer.hint")}
+            width={sidebarPanel.width}
+            minWidth={sidebarPanel.minWidth}
+            maxWidth={sidebarPanel.maxWidth}
+            onWidthChange={sidebarPanel.setWidth}
+            className="sidebar"
+          >
             <div className="panel-header">
               <h2 className="panel-title">{t("sidebar.title")}</h2>
             </div>
@@ -113,7 +127,7 @@ export function AppShell() {
               onEntryDeleted={documents.noteWorkspaceDeleted}
               onWorkspaceClosed={documents.noteWorkspaceClosed}
             />
-          </aside>
+          </ResizableSidePanel>
         ) : null}
 
         <main className="editor-area">
@@ -143,58 +157,46 @@ export function AppShell() {
               <span className="editor-header__note">{t("editor.placeholder.hint")}</span>
             )}
             <div className="editor-actions" role="toolbar" aria-label={t("editor.actions.aria")}>
-              <button
-                type="button"
-                className="button button--compact"
+              <IconButton
+                label={t("editor.action.new")}
+                icon={<NewFileIcon />}
                 onClick={() => void documents.newUntitled()}
                 disabled={busy}
-              >
-                {t("editor.action.new")}
-              </button>
-              <button
-                type="button"
-                className="button button--compact"
+              />
+              <IconButton
+                label={t("editor.action.open")}
+                icon={<OpenIcon />}
                 onClick={() => void documents.openExternalFile()}
                 disabled={busy}
-              >
-                {t("editor.action.open")}
-              </button>
+              />
               {document ? (
                 <>
-                  <button
-                    type="button"
-                    className="button button--compact"
+                  <IconButton
+                    label={t("editor.action.save")}
+                    icon={<SaveIcon />}
                     onClick={() => void documents.save()}
                     disabled={busy || !canSave}
-                  >
-                    {t("editor.action.save")}
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--compact"
+                  />
+                  <IconButton
+                    label={t("editor.action.saveAs")}
+                    icon={<SaveAsIcon />}
                     onClick={() => void documents.saveAs()}
                     disabled={busy}
-                  >
-                    {t("editor.action.saveAs")}
-                  </button>
+                  />
                   {document.kind !== "untitled" ? (
-                    <button
-                      type="button"
-                      className="button button--compact"
+                    <IconButton
+                      label={t("editor.action.reload")}
+                      icon={<RefreshIcon />}
                       onClick={() => void documents.reload()}
                       disabled={busy}
-                    >
-                      {t("editor.action.reload")}
-                    </button>
+                    />
                   ) : null}
-                  <button
-                    type="button"
-                    className="button button--compact"
+                  <IconButton
+                    label={t("editor.action.close")}
+                    icon={<CloseIcon />}
                     onClick={() => void documents.close()}
                     disabled={busy}
-                  >
-                    {t("editor.action.close")}
-                  </button>
+                  />
                 </>
               ) : null}
             </div>
@@ -204,7 +206,7 @@ export function AppShell() {
               <CodeMirrorEditor
                 docKey={document.docId}
                 revision={documents.revision}
-                initialText={document.text}
+                initialText={documents.text}
                 readOnly={document.readOnly}
                 ariaLabel={`${document.title} — ${t("editor.title")}`}
                 onChange={documents.setText}

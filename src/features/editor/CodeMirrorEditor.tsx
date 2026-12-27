@@ -58,6 +58,8 @@ export function CodeMirrorEditor({
   const hostRef = useRef<HTMLDivElement>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const initialTextRef = useRef(initialText);
+  initialTextRef.current = initialText;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -83,13 +85,16 @@ export function CodeMirrorEditor({
 
     const view = new EditorView({
       parent: host,
-      state: EditorState.create({ doc: initialText, extensions }),
+      state: EditorState.create({ doc: initialTextRef.current, extensions }),
     });
 
     return () => {
       view.destroy();
     };
-  }, [ariaLabel, docKey, initialText, readOnly, revision]);
+    // `initialText` is read only when the document/revision changes; typing
+    // updates the prop on every keystroke and must not recreate the editor.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ariaLabel, docKey, readOnly, revision]);
 
   return <div ref={hostRef} className="stage1-editor" data-testid="codemirror-host" />;
 }

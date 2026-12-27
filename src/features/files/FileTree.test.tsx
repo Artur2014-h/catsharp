@@ -127,6 +127,7 @@ describe("FileTree workspace and lazy loading", () => {
     renderTree();
     expect(screen.getByText("No folder open")).toBeTruthy();
     expect(screen.getByText("Open a folder to browse and edit its files.")).toBeTruthy();
+    expect(screen.getByText("Open Folder…").closest("button")).toBeTruthy();
     expect(mocks.listWorkspace).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Open Folder…" }));
@@ -136,6 +137,19 @@ describe("FileTree workspace and lazy loading", () => {
     // Only the root is read up front; child directories stay lazy.
     expect(mocks.listWorkspace).toHaveBeenCalledTimes(1);
     expect(mocks.listWorkspace).toHaveBeenCalledWith("");
+
+    // Standard actions are icon-only buttons with accessible names and tooltips.
+    const refreshButton = screen.getByRole("button", { name: "Refresh" });
+    expect(refreshButton.getAttribute("title")).toBe("Refresh");
+    expect(refreshButton.querySelector("svg")).toBeTruthy();
+    expect(refreshButton.textContent).toBe("");
+    expect(refreshButton.tabIndex).toBe(0);
+    for (const name of ["New File", "New Folder", "Rename", "Copy", "Move", "Delete"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.getAttribute("title")).toBe(name);
+      expect(button.querySelector("svg")).toBeTruthy();
+      expect(button.textContent).toBe("");
+    }
     expect(mocks.pickWorkspace).toHaveBeenCalledTimes(1);
 
     const docsRow = screen.getByRole("treeitem", { name: "docs" });
@@ -175,7 +189,7 @@ describe("FileTree workspace and lazy loading", () => {
     expect(mocks.listWorkspace.mock.calls.length).toBe(callsBefore);
   });
 
-  it("shows an error state with Retry for a failed listing and opens files on double click", async () => {
+  it("shows an error state with Retry for a failed listing and opens files on a single click", async () => {
     listings = {
       "": [entry("docs", "docs", "dir"), entry("readme.txt", "readme.txt")],
       docs: [entry("guide.md", "docs/guide.md")],
@@ -204,9 +218,10 @@ describe("FileTree workspace and lazy loading", () => {
     fireEvent.click(readme);
     expect(readme.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(readme);
-
-    fireEvent.doubleClick(readme);
+    // A single click opens a file immediately (no double click required).
+    expect(onOpenFile).toHaveBeenCalledTimes(1);
     expect(onOpenFile).toHaveBeenCalledWith("readme.txt");
+    // The explicit Open toolbar action remains available for keyboard users.
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(onOpenFile).toHaveBeenCalledTimes(2);
   });
@@ -492,6 +507,21 @@ describe("FileTree operations", () => {
     expect(await screen.findByRole("tree", { name: "Файлы рабочей папки" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Новый файл" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Новая папка" })).toBeTruthy();
+    for (const name of [
+      "Обновить",
+      "Новый файл",
+      "Новая папка",
+      "Открыть",
+      "Переименовать",
+      "Копировать",
+      "Переместить",
+      "Удалить",
+    ]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.getAttribute("title")).toBe(name);
+      expect(button.querySelector("svg")).toBeTruthy();
+      expect(button.textContent).toBe("");
+    }
 
     fireEvent.click(screen.getByRole("treeitem", { name: "readme.txt" }));
     fireEvent.click(screen.getByRole("button", { name: "Удалить" }));

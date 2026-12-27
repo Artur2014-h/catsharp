@@ -10,6 +10,17 @@ import {
 } from "react";
 
 import type { AppError } from "../../bindings";
+import { IconButton } from "../../components/IconButton";
+import {
+  CopyIcon,
+  DeleteIcon,
+  MoveIcon,
+  NewFileIcon,
+  NewFolderIcon,
+  OpenFileIcon,
+  RefreshIcon,
+  RenameIcon,
+} from "../../components/icons";
 import { Modal } from "../../components/Modal";
 import { useToast } from "../../components/Toast";
 import { useI18n } from "../../i18n";
@@ -338,9 +349,14 @@ export function FileTree({
       rowRefs.current.get(entry.relPath)?.focus();
       if (entry.kind === "dir") {
         toggleExpand(entry);
+      } else {
+        // Single click opens an already-known file or reports a reparse error
+        // through the existing toast path; unsaved buffers are preserved by
+        // the documents store instead of being discarded.
+        activateEntry(entry);
       }
     },
-    [toggleExpand],
+    [activateEntry, toggleExpand],
   );
 
   const openCreateModal = useCallback(
@@ -739,14 +755,12 @@ export function FileTree({
           <span className="file-tree__root" title={workspace.rootPath}>
             {rootNameOf(workspace.rootPath)}
           </span>
-          <button
-            type="button"
-            className="file-tree__link"
+          <IconButton
+            label={t("files.refresh")}
+            icon={<RefreshIcon />}
             onClick={() => void refreshAll()}
             disabled={busy}
-          >
-            {t("files.refresh")}
-          </button>
+          />
           <button
             type="button"
             className="file-tree__link"
@@ -760,62 +774,49 @@ export function FileTree({
 
       {workspace ? (
         <div className="file-tree__actions" role="toolbar" aria-label={t("files.actions.aria")}>
-          <button
-            type="button"
-            className="file-tree__action"
+          <IconButton
+            label={t("files.action.newFile")}
+            icon={<NewFileIcon />}
             disabled={busy}
             onClick={() => openCreateModal("file")}
-          >
-            {t("files.action.newFile")}
-          </button>
-          <button
-            type="button"
-            className="file-tree__action"
+          />
+          <IconButton
+            label={t("files.action.newFolder")}
+            icon={<NewFolderIcon />}
             disabled={busy}
             onClick={() => openCreateModal("dir")}
-          >
-            {t("files.action.newFolder")}
-          </button>
-          <button
-            type="button"
-            className="file-tree__action"
+          />
+          <IconButton
+            label={t("files.action.open")}
+            icon={<OpenFileIcon />}
             disabled={!selectedEntry || selectedEntry.kind !== "file" || busy}
             onClick={() => selectedEntry && activateEntry(selectedEntry)}
-          >
-            {t("files.action.open")}
-          </button>
-          <button
-            type="button"
-            className="file-tree__action"
+          />
+          <IconButton
+            label={t("files.action.rename")}
+            icon={<RenameIcon />}
             disabled={!canActOnSelection}
             onClick={() => selectedEntry && openRenameModal(selectedEntry)}
-          >
-            {t("files.action.rename")}
-          </button>
-          <button
-            type="button"
-            className="file-tree__action"
+          />
+          <IconButton
+            label={t("files.action.copy")}
+            icon={<CopyIcon />}
             disabled={!canActOnSelection}
             onClick={() => selectedEntry && openTransferModal("copy", selectedEntry)}
-          >
-            {t("files.action.copy")}
-          </button>
-          <button
-            type="button"
-            className="file-tree__action"
+          />
+          <IconButton
+            label={t("files.action.move")}
+            icon={<MoveIcon />}
             disabled={!canActOnSelection}
             onClick={() => selectedEntry && openTransferModal("move", selectedEntry)}
-          >
-            {t("files.action.move")}
-          </button>
-          <button
-            type="button"
-            className="file-tree__action"
+          />
+          <IconButton
+            label={t("files.action.delete")}
+            icon={<DeleteIcon />}
+            className="icon-button--danger"
             disabled={!canActOnSelection}
             onClick={() => selectedEntry && openDeleteModal(selectedEntry)}
-          >
-            {t("files.action.delete")}
-          </button>
+          />
         </div>
       ) : null}
 
@@ -899,11 +900,6 @@ export function FileTree({
                 style={indent(item.depth)}
                 title={entry.kind === "reparse" ? t("files.kind.reparse") : entry.name}
                 onClick={() => selectEntry(entry)}
-                onDoubleClick={() => {
-                  setSelected(entry.relPath);
-                  setFocusPath(entry.relPath);
-                  activateEntry(entry);
-                }}
                 onFocus={() => setFocusPath(entry.relPath)}
               >
                 <span className="file-tree__chevron" aria-hidden="true">

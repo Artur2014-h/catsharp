@@ -35,6 +35,8 @@ export const en = {
 
   "sidebar.title": "Explorer",
   "sidebar.placeholder": "The file tree will be available in a future version.",
+  "sidebar.resizer.label": "Resize sidebar",
+  "sidebar.resizer.hint": "Drag to resize. Double-click to reset.",
 
   "files.tree.aria": "Workspace files",
   "files.actions.aria": "File actions",
@@ -93,7 +95,7 @@ export const en = {
   "editor.action.save": "Save",
   "editor.action.saveAs": "Save As…",
   "editor.action.reload": "Reload",
-  "editor.action.close": "Close",
+  "editor.action.close": "Close document",
   "editor.unsaved": "Unsaved changes",
   "editor.readOnly": "Read-only",
   "editor.encoding.utf8": "UTF-8",
