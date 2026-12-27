@@ -127,7 +127,9 @@ export const en = {
 
   "tabs.aria": "Open documents",
   "tabs.close": "Close {name}",
+  "tabs.closeEmpty": "Close empty tab",
   "tabs.dirty": "Unsaved changes",
+  "tabs.empty": "Empty tab",
 
   "documents.toast.saved": "Saved “{name}”",
   "documents.toast.reloaded": "Reloaded “{name}”",

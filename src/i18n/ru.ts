@@ -128,7 +128,9 @@ export const ru: Record<MessageKey, string> = {
 
   "tabs.aria": "Открытые документы",
   "tabs.close": "Закрыть {name}",
+  "tabs.closeEmpty": "Закрыть пустую вкладку",
   "tabs.dirty": "Есть несохранённые изменения",
+  "tabs.empty": "Пустая вкладка",
 
   "documents.toast.saved": "Сохранено: «{name}»",
   "documents.toast.reloaded": "Файл «{name}» перечитан",

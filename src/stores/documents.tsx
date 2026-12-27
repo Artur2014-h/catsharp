@@ -308,52 +308,65 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     [recordActivation, updateLayout],
   );
 
+  // Removes tabs from the pane tree and keeps the active pane/tab valid.
+  // The next active tab is the neighbour chosen by the pure layout model,
+  // which also collapses a secondary pane that lost its last tab.
+  const removeLayoutTabs = useCallback(
+    (tabIds: string[]): boolean => {
+      const existing = tabIds.filter((tabId) => layoutRef.current.tabs[tabId]);
+      if (existing.length === 0) return false;
+      const previousActiveDoc = getActiveTab()?.docId ?? null;
+
+      let nextLayout = layoutRef.current;
+      for (const tabId of existing) {
+        nextLayout = removeTab(nextLayout, tabId).state;
+      }
+      if (!nextLayout.panes[nextLayout.activePaneId]) {
+        const first = listPaneIds(nextLayout.tree)[0];
+        if (first) nextLayout = activatePaneInLayout(nextLayout, first);
+      }
+      updateLayout(() => nextLayout);
+      activeOrderRef.current = activeOrderRef.current.filter(
+        (docId) => findTabIdForDocument(layoutRef.current, docId) !== null,
+      );
+
+      const activeTab = getActiveTab();
+      if (activeTab) {
+        if (activeTab.docId !== previousActiveDoc) recordActivation(activeTab.docId);
+      } else {
+        const preferred = [...activeOrderRef.current]
+          .reverse()
+          .find((docId) => findTabIdForDocument(layoutRef.current, docId) !== null);
+        if (preferred) activateDocument(preferred);
+      }
+      return true;
+    },
+    [activateDocument, getActiveTab, recordActivation, updateLayout],
+  );
+
   const removeSessions = useCallback(
     (ids: string[], closeOnBackend: boolean): boolean => {
       const removeSet = new Set(ids.filter((id) => sessionsRef.current[id]));
       if (removeSet.size === 0) return false;
-      const previousActiveDoc = getActiveTab()?.docId ?? null;
 
       const nextSessions = { ...sessionsRef.current };
       for (const id of removeSet) delete nextSessions[id];
       syncSessions(nextSessions);
-      activeOrderRef.current = activeOrderRef.current.filter((id) => !removeSet.has(id));
 
-      const removedTabs = Object.values(layoutRef.current.tabs).filter((tab) =>
-        removeSet.has(tab.docId),
+      const tabsToRemove = Object.values(layoutRef.current.tabs)
+        .filter((tab) => removeSet.has(tab.docId))
+        .map((tab) => tab.id);
+      removeLayoutTabs(tabsToRemove);
+      activeOrderRef.current = activeOrderRef.current.filter(
+        (id) => !removeSet.has(id) && findTabIdForDocument(layoutRef.current, id) !== null,
       );
-      if (removedTabs.length > 0) {
-        let nextLayout = layoutRef.current;
-        for (const tab of removedTabs) {
-          nextLayout = removeTab(nextLayout, tab.id).state;
-        }
-        if (!nextLayout.panes[nextLayout.activePaneId]) {
-          const first = listPaneIds(nextLayout.tree)[0];
-          if (first) nextLayout = activatePaneInLayout(nextLayout, first);
-        }
-        updateLayout(() => nextLayout);
-      }
 
       if (closeOnBackend) {
         for (const id of removeSet) void fileService.closeDocument(id).catch(() => {});
       }
-
-      const activeRemoved = previousActiveDoc !== null && removeSet.has(previousActiveDoc);
-      const newActiveDoc = activeTabOfPane(layoutRef.current, layoutRef.current.activePaneId)?.docId ?? null;
-      if (activeRemoved || newActiveDoc === null) {
-        const preferred = [...activeOrderRef.current]
-          .reverse()
-          .find((docId) => findTabIdForDocument(layoutRef.current, docId) !== null);
-        if (preferred) {
-          activateDocument(preferred);
-        } else {
-          const tab = getActiveTab();
-          if (tab) recordActivation(tab.docId);
-        }
-      }
       return true;
     },
-    [activateDocument, getActiveTab, recordActivation, syncSessions, updateLayout],
+    [removeLayoutTabs, syncSessions],
   );
 
   const adoptLoadedDocument = useCallback(
@@ -665,12 +678,15 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     async (paneId: PaneId, tabId: string) => {
       const pane = layoutRef.current.panes[paneId];
       const tab = layoutRef.current.tabs[tabId];
-      if (!pane || !tab || !pane.tabIds.includes(tabId) || busyRef.current) return;
+      if (!pane || !tab || !pane.tabIds.includes(tabId)) return;
       const session = sessionsRef.current[tab.docId];
       if (!session) {
-        removeSessions([tab.docId], false);
+        // An empty tab without a live document session has no unsaved data,
+        // so it can always be removed from the layout (even while busy).
+        removeLayoutTabs([tabId]);
         return;
       }
+      if (busyRef.current) return;
       if (isDirtySession(session)) {
         const discard = await askDiscard(session.document.title);
         if (!discard) return;
@@ -689,7 +705,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
         end();
       }
     },
-    [askDiscard, begin, end, removeSessions, reportError],
+    [askDiscard, begin, end, removeLayoutTabs, removeSessions, reportError],
   );
 
   const close = useCallback(async () => {

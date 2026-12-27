@@ -58,8 +58,13 @@ function TabBar({ pane, tabs, activeTabId, vertical, documentStates }: TabBarPro
   const draggedTabRef = useRef<string | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
 
-  const titleFor = (tab: EditorTab) => documentStates[tab.docId]?.document.title ?? tab.docId;
+  const titleFor = (tab: EditorTab) =>
+    documentStates[tab.docId]?.document.title ?? t("tabs.empty");
   const dirtyFor = (tab: EditorTab) => documentStates[tab.docId]?.dirty ?? false;
+  const closeLabelFor = (tab: EditorTab, title: string) => {
+    const documentState = documentStates[tab.docId];
+    return documentState ? t("tabs.close", { name: title }) : t("tabs.closeEmpty");
+  };
 
   const focusTab = (index: number) => {
     const tab = tabs[index];
@@ -175,7 +180,7 @@ function TabBar({ pane, tabs, activeTabId, vertical, documentStates }: TabBarPro
             </button>
             <IconButton
               className="tab__close"
-              label={t("tabs.close", { name: title })}
+              label={closeLabelFor(tab, title)}
               icon={<CloseIcon />}
               onClick={(event) => {
                 event.stopPropagation();
