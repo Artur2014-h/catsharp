@@ -2,7 +2,7 @@
 
 ## 1. Общие правила
 
-- Frontend вызывает только `invoke` через `src/services/*`; DTO и имена команд генерируются из Rust (`specta` + `tauri-specta`) в `src/bindings.ts`. `npm run check:bindings` падает при расхождении. Stage 4 добавил `src/services/editor.ts::formatDocument`; Stage 5 добавил `src/services/session.ts` (`bootstrap`, `sessionSave`, `draftBegin/Append/Checkpoint/Read/Delete`) и `importSettings`/`exportSettings` в `src/services/settings.ts`. **Команды последующих этапов помечены `Planned — Stage N`; в текущих `src-tauri/src/lib.rs`/`src/bindings.ts` их нет.**
+- Frontend вызывает только `invoke` через `src/services/*`; DTO и имена команд генерируются из Rust (`specta` + `tauri-specta`) в `src/bindings.ts`. `npm run check:bindings` падает при расхождении. Stage 4 добавил `src/services/editor.ts::formatDocument`; Stage 5 добавил `src/services/session.ts` (`bootstrap`, `sessionSave`, `draftBegin/Append/Checkpoint/Read/Delete`) и `importSettings`/`exportSettings` в `src/services/settings.ts`; Stage 6 добавил `src/services/search.ts` (`startProjectSearch`, `cancelProjectSearch`) и команды `search_project`/`search_cancel`. **Команды последующих этапов помечены `Planned — Stage N`; в текущих `src-tauri/src/lib.rs`/`src/bindings.ts` их нет.**
 - Если генерация несовместима с выбранной версией Tauri (проверка на этапе 1), fallback: ручные типы в `src/services/contracts.ts` + Rust-test snapshot-сериализации каждого DTO и exhaustive-проверка. Дублирование контрактов без такого fallback запрещено.
 - Все команды `async` (тяжёлая работа — `spawn_blocking`/рабочие потоки; синхронные команды Tauri выполняются на main thread и запрещены для I/O). Возврат — `Result<T, AppError>`; ошибки не передаются строками.
 - Имена команд — `snake_case`; аргументы/поля DTO — `camelCase` в TS (specta). Версионирование IPC не требуется: frontend и backend в одном бинарнике; версионируются JSON-схемы, БД и update manifest.
@@ -118,29 +118,31 @@ type AppError = {
 - `document_save`/`document_save_as` с `draftId` после успешной записи пользовательского файла вызывают `mark_draft_saved`: пишут `saved`-маркер `{sha256,fileId,size,mtimeMs}`, затем удаляют индекс/meta/файлы; ошибка очистки не отменяет сохранение. При старте совпавший с диском `saved`-маркер удаляет черновик, изменённый/отсутствующий файл оставляет черновик восстановимым.
 - `workspace_pick`/`workspace_close` дополнительно обновляют `workspace_state.root_path` в SQLite (путь только из Rust-диалога; renderer его не передаёт). `bootstrap.session.documents[].missing` выставляется при недоступном/подменённом (fileId) файле; сам черновик остаётся доступным через `draft_read`.
 
-### Search (Planned — Stage 6)
+### Search (Stage 6 — реализовано)
 
-В Stage 1–5 поиск по проекту не реализован; ниже — согласованный контракт Stage 6. Поиск в документе (модальное окно `FindReplaceModal`) является функцией редактора (Q-19) и отдельных IPC-команд не вводит.
+Поиск по проекту реализован в `crates/cat-core/src/search.rs` и `src-tauri/src/commands/search.rs`; frontend — `src/services/search.ts` и `src/features/search/ProjectSearchModal.tsx`. Поиск в документе (модальное окно `FindReplaceModal`) остаётся функцией редактора (Q-19) и отдельных IPC-команд не вводит.
 
 | Команда | Аргументы → возврат |
 |---|---|
 | `search_project(req, onEvent)` | `req = { query, regex, caseSensitive, extensions }`; `onEvent: Channel<SearchEvent>` → `SearchId` (сразу; worker шлёт `batch*`, затем `done`). Запуск поиска по проекту — существующее имя `search_project` |
-| `search_cancel(searchId)` | → `()` — отмена конкретного поиска |
+| `search_cancel(searchId)` | → `()` — отмена конкретного поиска; неизвестный/уже завершённый `SearchId` → `SEARCH_NOT_FOUND` |
 
-**`SearchId`:** отдельный Rust-тип — newtype-обёртка над `Uuid` (`struct SearchId(Uuid)`), уникальный идентификатор конкретной операции поиска; на IPC/в TypeScript передаётся как строка UUID.
+`SearchRequest`: `query: string` (непустая), `regex: boolean`, `caseSensitive: boolean`, `extensions: string[]` (расширения без ведущей точки, нормализуются backend'ом в lower-case; пустой массив — все файлы). Ошибка пустого query/некорректного расширения → `INVALID_ARGUMENT`; ошибка компиляции regex возвращается сразу из `search_project` (`SEARCH_INVALID_REGEX`), не через канал; отсутствие workspace → `NO_WORKSPACE`.
+
+**`SearchId`:** отдельный Rust-тип — newtype-обёртка над `Uuid` (`struct SearchId(Uuid)`), уникальный идентификатор конкретной операции поиска; на IPC/в TypeScript передаётся как строка UUID (ручная реализация `specta::Type` → `String`).
 
 **`SearchMatch` (Rust-поля; в TS-биндингах Specta — camelCase):**
 
 | Rust-поле | TS-поле | Назначение |
 |---|---|---|
-| `relative_path` | `relativePath` | относительный путь файла (workspace-relative) |
-| `line_number` | `lineNumber` | номер строки |
-| `line_text` | `lineText` | текст строки |
-| `match_ranges` | `matchRanges` | диапазоны найденных совпадений; смещения задаются в **UTF-16 code units** (индексы JavaScript/React, корректно для русского текста и суррогатных пар) |
+| `relative_path` | `relativePath` | относительный путь файла (workspace-relative, `/`-разделители) |
+| `line_number` | `lineNumber` | номер строки (с 1) |
+| `line_text` | `lineText` | текст строки без завершающего перевода строки |
+| `match_ranges` | `matchRanges` | массив `SearchRange` — по одному диапазону на каждое совпадение в строке |
 
-Форма элемента внутри `match_ranges` (пары границ/объект диапазона) в исходных требованиях не зафиксирована; при реализации Stage 6 она должна быть определена и внесена в этот контракт до кодирования. Обязательное требование — координаты UTF-16 code units.
+**`SearchRange`:** `{ start: u32, end: u32 }` (в TS — `number`); `start`/`end` — беззнаковые смещения UTF-16 code units, нумерация с нуля относительно `line_text`, полуоткрытый диапазон `[start, end)`. Каждый найденный фрагмент представлен отдельным элементом `match_ranges`; для русского текста и символов за пределами BMP (суррогатные пары) смещения считаются именно в UTF-16, не в UTF-8 байтах и не в UTF-32 code points.
 
-`SearchEvent = { type:"batch", matches: SearchMatch[] } | { type:"done", status:"completed"|"cancelled"|"failed", reason?: SearchDoneReason, totalMatches, filesScanned, skippedFiles, truncated, elapsedMs } | { type:"error", error: AppError }`. `SearchDoneReason`: `resultLimit | cancelled | io`. Ошибка regex возвращается сразу из `search_project` (`SEARCH_INVALID_REGEX`), не через канал. Обход файлов — через `ignore::WalkBuilder` (зависимость `ignore` добавляется на Stage 6; `walkdir` параллельно не используется).
+`SearchEvent = { type:"batch", matches: SearchMatch[] } | { type:"done", status:"completed"|"cancelled"|"failed", reason?: SearchDoneReason | null, totalMatches, filesScanned, skippedFiles, truncated, elapsedMs } | { type:"error", error: AppError }`. `SearchDoneReason`: `resultLimit | cancelled | io`. `status: "completed"` с `reason: "resultLimit"` означает достижение лимита 1000 диапазонов (`truncated: true`); `status: "cancelled"` — отмену; `status: "failed"` — ошибку worker (перед `done` может прийти `error`). Батч содержит до 50 `SearchMatch`-записей; `filesScanned` — успешно прочитанные и обработанные файлы; `skippedFiles` — пропущенные binary/неподдерживаемые/слишком большие (>4 МиБ)/reparse/нечитаемые файлы; `elapsedMs` — длительность. Обход файлов — через `ignore::WalkBuilder::build_parallel` без семантических фильтров (`standard_filters(false)`: hidden-файлы и файлы из `.gitignore` также ищутся; зависимость `ignore = 0.4.33`; `walkdir` как прямая зависимость не используется), с исключением `.git` и reparse points.
 
 ### Git (Planned — Stage 8)
 
@@ -203,4 +205,4 @@ type AppError = {
 
 ## 7. Матрица «команда → capability»
 
-Каждая команда из разделов выше (кроме `close_ready`/`restart_app` — они тоже команды и включаются) должна присутствовать в `AppManifest::commands` и в `permissions` capability как `allow-<command>`. Команда, забытая в manifest/capability, не должна быть вызываемой; тест этапа 1 проверяет, что вызов каждой команды из bindings разрешён, а незарегистрированная — отклонена. Stage 5 добавил в manifest/capability: `bootstrap`, `session_save`, `draft_begin`, `draft_append`, `draft_checkpoint`, `draft_read`, `draft_delete`, `import_settings`, `export_settings`.
+Каждая команда из разделов выше (кроме `close_ready`/`restart_app` — они тоже команды и включаются) должна присутствовать в `AppManifest::commands` и в `permissions` capability как `allow-<command>`. Команда, забытая в manifest/capability, не должна быть вызываемой; тест этапа 1 проверяет, что вызов каждой команды из bindings разрешён, а незарегистрированная — отклонена. Stage 5 добавил в manifest/capability: `bootstrap`, `session_save`, `draft_begin`, `draft_append`, `draft_checkpoint`, `draft_read`, `draft_delete`, `import_settings`, `export_settings`. Stage 6 добавил `search_project`, `search_cancel` в `AppManifest::commands`, `generate_handler!`, Specta bindings и `src-tauri/capabilities/main.json` (`allow-search-project`, `allow-search-cancel`).

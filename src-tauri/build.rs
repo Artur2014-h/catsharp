@@ -16,6 +16,8 @@ fn main() {
             "draft_checkpoint",
             "draft_read",
             "draft_delete",
+            "search_project",
+            "search_cancel",
             "close_ready",
             "workspace_pick",
             "workspace_close",

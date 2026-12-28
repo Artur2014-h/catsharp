@@ -19,7 +19,7 @@
 
 ## 4. Release (подготовка MSI/portable и финальная упаковка — Planned — Stage 15)
 
-**Фактически в Stage 1–5 / v0.5.2:** версия согласована в `package.json`, `Cargo.lock`/`Cargo.toml`, `tauri.conf.json`, `package-lock.json`; работают `npm run check:versions` и `npm run check:bindings`; `npm run build` = `tsc -b && vite build`; `bundle.active=false`; debug-сборка и runtime smoke выполнялись на Stage 5. MSI, portable, release-скрипты, `verify-build`, `--self-test` ещё **не реализованы**.
+**Фактически в Stage 1–6 / v0.6.0:** версия согласована в `package.json`, `Cargo.lock`/`Cargo.toml`, `tauri.conf.json`, `package-lock.json`; работают `npm run check:versions` и `npm run check:bindings`; `npm run build` = `tsc -b && vite build`; `bundle.active=false`; debug-сборка и runtime smoke выполнялись на Stage 5. MSI, portable, release-скрипты, `verify-build`, `--self-test` ещё **не реализованы**.
 
 1. `npm run check:versions` — проверяет **три источника**: `package.json`, `Cargo.toml [workspace.package]` и `src-tauri/tauri.conf.json` (semver без ведущего `v`). `Cargo.lock` и `package-lock.json` этим скриптом **не проверяются**; их версии синхронизируются отдельно (Cargo/npm). Release не собирается при расхождении.
 2. `npm run build` — **`tsc -b && vite build`** (production bundle; `typecheck` — `tsc -b --pretty false`).
@@ -38,7 +38,7 @@
 
 ## 6. Версия и каналы
 
-**Канонический формат и хранение.** В `package.json`, `Cargo.toml [workspace.package]`, `tauri.conf.json`, `Cargo.lock`, `package-lock.json` и (в будущем) MSI/PE-метаданных хранится semver **без ведущего `v`** (`0.5.2`). Публичный тег, отображаемая версия и имя релиза используют префикс `v` (`v0.5.2`). `npm run check:versions` проверяет `package.json`, `Cargo.toml [workspace.package]` и `tauri.conf.json`; `Cargo.lock` и `package-lock.json` нужно синхронизировать отдельно (Cargo/npm) — скрипт их не проверяет.
+**Канонический формат и хранение.** В `package.json`, `Cargo.toml [workspace.package]`, `tauri.conf.json`, `Cargo.lock`, `package-lock.json` и (в будущем) MSI/PE-метаданных хранится semver **без ведущего `v`** (`0.6.0`). Публичный тег, отображаемая версия и имя релиза используют префикс `v` (`v0.6.0`). `npm run check:versions` проверяет `package.json`, `Cargo.toml [workspace.package]` и `tauri.conf.json`; `Cargo.lock` и `package-lock.json` нужно синхронизировать отдельно (Cargo/npm) — скрипт их не проверяет.
 
 **Pre-release (до первого стабильного релиза).** Формат `v0.{stage}.{hotfix}`:
 
@@ -46,7 +46,7 @@
 - `stage` — номер завершённого этапа Roadmap;
 - `hotfix` — номер исправления текущего этапа (начинается с `0`).
 
-Примеры: после Stage 2 — `v0.2.0`; после Stage 3 — `v0.3.0`; hotfix UI Stage 3 — `v0.3.1`, `v0.3.2`, `v0.3.3`; после Stage 4 — `v0.4.0`; hotfix v0.4.1 — `v0.4.1`; после Stage 5 — `v0.5.0`; hotfix v0.5.1 — `v0.5.1`; hotfix v0.5.2 — `v0.5.2`. **Текущая версия проекта: `0.5.2` / `v0.5.2`** (Stage 5 завершён, hotfix v0.5.1–v0.5.2 завершены, Stage 6 не начат).
+Примеры: после Stage 2 — `v0.2.0`; после Stage 3 — `v0.3.0`; hotfix UI Stage 3 — `v0.3.1`, `v0.3.2`, `v0.3.3`; после Stage 4 — `v0.4.0`; hotfix v0.4.1 — `v0.4.1`; после Stage 5 — `v0.5.0`; hotfix v0.5.1 — `v0.5.1`; hotfix v0.5.2 — `v0.5.2`; после Stage 6 — `v0.6.0`. **Текущая версия проекта: `0.6.0` / `v0.6.0`** (Stage 5 завершён, hotfix v0.5.1–v0.5.2 завершены, Stage 6 реализован 2026-12-28; версия обновлена с `0.5.2` до `0.6.0`, Stage 7 не начат).
 
 **Переход на Release.** Не выполняется автоматически. После завершения Stage 15 проводятся проверки готовности первого релиза; только при отдельном утверждении первого стабильного релиза версия меняется с pre-release на **`v1.0.0`** (semver в файлах — `1.0.0`). До утверждения сохраняется pre-release-нумерация.
 

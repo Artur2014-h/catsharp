@@ -5,10 +5,13 @@ import { EditorWorkspace, type EditorWorkspaceHandle } from "../features/editor/
 import { activeTabOfPane } from "../features/editor/layout";
 import { canFormatLanguage, resolveLanguageId } from "../features/editor/languages";
 import { FileTree } from "../features/files/FileTree";
+import { ProjectSearchModal } from "../features/search/ProjectSearchModal";
 import { SettingsModal } from "../features/settings/SettingsModal";
 import { useI18n } from "../i18n";
 import { getAppInfo } from "../services/app";
 import { toAppError } from "../services/errors";
+import type { WorkspaceInfo } from "../services/files";
+import type { SearchMatch } from "../services/search";
 import { exportSettings, importSettings } from "../services/settings";
 import { useDocuments } from "../stores/documents";
 import { useSettings, type SettingsUpdateResult } from "../stores/settings";
@@ -45,8 +48,16 @@ export function AppShell() {
 
   const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  // FileTree owns the workspace picker; keep the search entry in sync with both
+  // the restored session workspace and folders opened from the explorer.
+  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceInfo | null>(workspace);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const loadErrorShown = useRef(false);
+
+  useEffect(() => {
+    setActiveWorkspace(workspace);
+  }, [workspace]);
 
   useEffect(() => {
     if (loadError && !loadErrorShown.current) {
@@ -100,6 +111,20 @@ export function AppShell() {
     }
   }, [formatAppError, t, toast]);
 
+  const handleOpenSearchResult = useCallback(
+    async (match: SearchMatch) => {
+      const docId = await documents.openWorkspaceFile(match.relativePath);
+      if (!docId) return;
+      setSearchOpen(false);
+      editorWorkspaceRef.current?.revealSearchMatch(
+        docId,
+        match.lineNumber,
+        match.matchRanges[0],
+      );
+    },
+    [documents],
+  );
+
   const versionLabel = appInfo ? `v${appInfo.version}` : null;
 
   const activeTab = activeTabOfPane(layout, layout.activePaneId);
@@ -140,6 +165,7 @@ export function AppShell() {
         onFindReplace={() => {
           editorWorkspaceRef.current?.findReplace();
         }}
+        onSearchProject={() => setSearchOpen(true)}
         onFormatDocument={() => {
           void editorWorkspaceRef.current?.format();
         }}
@@ -155,6 +181,7 @@ export function AppShell() {
         canClose={canClose}
         canEdit={canEdit}
         canFind={canFind}
+        canSearchProject={activeWorkspace !== null}
         canFormat={canFormat}
         canSplit={canSplit}
         canClosePane={canClosePane}
@@ -180,13 +207,16 @@ export function AppShell() {
             </div>
             <FileTree
               initialWorkspace={workspace}
-              onOpenFile={(relPath) => documents.openWorkspaceFile(relPath)}
+              onOpenFile={(relPath) => {
+                void documents.openWorkspaceFile(relPath);
+              }}
               onEntryRenamed={documents.noteWorkspaceRenamed}
               onEntryMoved={documents.noteWorkspaceMoved}
               onEntryDeleted={documents.noteWorkspaceDeleted}
               onBeforeWorkspaceClose={documents.confirmWorkspaceClose}
               onWorkspaceClosed={documents.noteWorkspaceClosed}
               onWorkspaceReplaced={documents.noteWorkspaceReplaced}
+              onWorkspaceChanged={setActiveWorkspace}
             />
           </ResizableSidePanel>
         ) : null}
@@ -242,6 +272,13 @@ export function AppShell() {
         onSave={handleSaveSettings}
         onImport={handleImportSettings}
         onExport={handleExportSettings}
+      />
+
+      <ProjectSearchModal
+        open={searchOpen}
+        workspace={activeWorkspace}
+        onClose={() => setSearchOpen(false)}
+        onOpenResult={handleOpenSearchResult}
       />
 
       <Modal

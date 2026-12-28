@@ -44,6 +44,8 @@ export type FileTreeProps = {
   onBeforeWorkspaceClose?: () => boolean | Promise<boolean>;
   onWorkspaceClosed?: () => void;
   onWorkspaceReplaced?: () => void;
+  /** Reports the workspace currently open in the explorer (picked, replaced or closed). */
+  onWorkspaceChanged?: (workspace: WorkspaceInfo | null) => void;
 };
 
 type DirState =
@@ -163,6 +165,7 @@ export function FileTree({
   onBeforeWorkspaceClose,
   onWorkspaceClosed,
   onWorkspaceReplaced,
+  onWorkspaceChanged,
 }: FileTreeProps) {
   const { t, formatError: formatAppError } = useI18n();
   const toast = useToast();
@@ -316,6 +319,7 @@ export function FileTree({
       if (!picked) return;
       if (workspace) onWorkspaceReplaced?.();
       setWorkspace(picked);
+      onWorkspaceChanged?.(picked);
       setChildren({});
       setExpanded(new Set());
       setSelected(null);
@@ -328,7 +332,7 @@ export function FileTree({
     } finally {
       setBusy(false);
     }
-  }, [busy, loadDir, onBeforeWorkspaceClose, onWorkspaceReplaced, reportError, t, toast, workspace]);
+  }, [busy, loadDir, onBeforeWorkspaceClose, onWorkspaceChanged, onWorkspaceReplaced, reportError, t, toast, workspace]);
 
   const handleCloseFolder = useCallback(async () => {
     if (busy || !workspace) return;
@@ -348,13 +352,14 @@ export function FileTree({
     }
     if (!closed) return;
     setWorkspace(null);
+    onWorkspaceChanged?.(null);
     setChildren({});
     setExpanded(new Set());
     setSelected(null);
     setFocusPath(null);
     setModal(null);
     onWorkspaceClosed?.();
-  }, [busy, onBeforeWorkspaceClose, onWorkspaceClosed, reportError, workspace]);
+  }, [busy, onBeforeWorkspaceClose, onWorkspaceChanged, onWorkspaceClosed, reportError, workspace]);
 
   const refreshAll = useCallback(async () => {
     if (!workspace || busy) return;

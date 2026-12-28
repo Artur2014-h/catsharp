@@ -12,6 +12,7 @@ pub mod files;
 pub mod formatters;
 pub mod path;
 pub mod process;
+pub mod search;
 pub mod session;
 pub mod settings;
 pub mod window_state;

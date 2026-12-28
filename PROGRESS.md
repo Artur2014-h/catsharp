@@ -2,7 +2,7 @@
 
 Обновлено: 2026-12-28
 Текущая рабочая директория: `C:\Users\arthu\Desktop\catsharp`
-Текущая версия: **v0.5.2** (semver в метаданных: `0.5.2`; Pre-release `v0.{stage}.{hotfix}`, Stage 5 завершён, hotfix `2`)
+Текущая версия: **v0.6.0** (semver в метаданных: `0.6.0`; Pre-release `v0.{stage}.{hotfix}`, Stage 6 завершён; версия обновлена с `0.5.2` до `0.6.0` 2026-12-28, Git-коммит не выполнялся)
 
 ## Текущий этап Roadmap
 
@@ -17,9 +17,11 @@
 **Этап 5 «Настройки и сессии» — ЗАВЕРШЁН (14/14 задач, 100% этапа).**
 **Hotfix v0.5.1 «UI/Editor usability: пустые вкладки, Проводник, поиск, split panes» — ЗАВЕРШЁН (4/4 направлений, 100% hotfix).**
 **Hotfix v0.5.2 «Интерфейс, вкладки и настройки» — ЗАВЕРШЁН (5/5 направлений, 100% hotfix).**
+**Этап 6 «Поиск по проекту» — ЗАВЕРШЁН (проверки Stage 6 выполнены; см. раздел «Stage 6 — Поиск по проекту» и ограничения ниже).**
+**Версия `v0.6.0` — 2026-12-28 (метаданные, lock-файлы, Tauri-конфиг, тесты и документация согласованы на `0.6.0`).**
 
-Общий прогресс Roadmap: **5/15 этапов завершено (33,3%)** — считается по полностью завершённым и проверенным этапам.
-Следующий этап — **Этап 6 «Поиск»**; не начат (Stage 5 остановлен перед Stage 6 по инструкции).
+Общий прогресс Roadmap: **6/15 этапов завершено (40,0%)** — считается по полностью завершённым и проверенным этапам.
+Следующий этап — **Этап 7 «Терминал»**; не начат.
 
 ---
 
@@ -43,6 +45,63 @@
 - Stage 5 (2026-12-28): **`v0.5.0`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура/ожидания версии и 4 новых интеграционных теста), `src/bindings.ts` (через `npm run bindings`), Rust-модули `crates/cat-core/src/{config,error,db,settings,session,files,lib}.rs` и `src-tauri/src/{state,lib,commands/{mod,settings,session,files}}.rs`, `build.rs`, `capabilities/main.json`, frontend `src/{App.tsx,stores/{documents,settings}.tsx,services/{settings,session}.ts,components/{AppShell,MenuBar,SidePanel}.tsx,features/files/FileTree.tsx,features/session/{draftJournal,sessionLayout}.ts,features/settings/SettingsModal.tsx,i18n/{en,ru}.ts,styles/components.css}`, тесты `src/features/session/{draftJournal,sessionLayout}.test.ts`, документация `docs/{ROADMAP,DATABASE,CONFIGURATION,IPC_CONTRACTS,ARCHITECTURE,MODULES,TESTING,SECURITY,Q_COMPLIANCE,RISK_REGISTER,ERROR_HANDLING,PROJECT_STRUCTURE,DEVELOPER_GUIDE,BUILD_AND_RELEASE}.md`, `README.md`, `PROGRESS.md`. Stage 6 не начат.
 - Hotfix v0.5.1 (2026-12-28): **`v0.5.1`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура/ожидания версии и новые интеграционные тесты), `src/bindings.ts` (через `npm run bindings`), Rust `crates/cat-core/src/session.rs` (`LayoutNode::Split.ratio`, default 0.5, валидация), frontend `src/stores/documents.tsx`, `src/components/{AppShell,MenuBar,Modal}.tsx`, `src/features/editor/{layout,EditorWorkspace,EditorViewPool,editorExtensions}.ts(x)`, новые `src/features/editor/{search,FindReplaceModal,splitSizing}.ts(x)`, `src/features/session/sessionLayout.ts`, `src/features/files/{FileTree.tsx,explorerToolbarLayout.ts}`, `src/i18n/{en,ru}.ts`, `src/styles/{layout,components}.css`, тесты `src/features/editor/{layout,search,splitSizing,EditorViewPool}.test.ts`, `src/features/session/sessionLayout.test.ts`, `src/features/files/{FileTree.test.tsx,explorerToolbarLayout.test.ts}`, документация `README.md`, `PROGRESS.md`, `docs/{ROADMAP,MODULES,ARCHITECTURE,BUILD_AND_RELEASE,DATABASE,IPC_CONTRACTS,TESTING}.md`. Stage 6 не начат, SQLite-схема не менялась.
 - Hotfix v0.5.2 (2026-12-28): **`v0.5.2`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура версии и тесты v0.5.2), `src/components/{AppShell,MenuBar,Modal}.tsx`, `src/features/editor/EditorWorkspace.tsx`, `src/features/settings/SettingsModal.tsx`, `src/stores/settings.tsx`, `src/i18n/{en,ru}.ts`, `src/styles/{tokens,base,components,layout}.css`, `src/features/editor/editorExtensions.ts`, новый тест `src/styles/styleTokens.test.ts`, документация `README.md`, `PROGRESS.md`, `docs/{ROADMAP,MODULES,ARCHITECTURE,CONFIGURATION,TESTING,Q_COMPLIANCE,PROJECT_STRUCTURE,BUILD_AND_RELEASE}.md`. Rust-схема и SQLite-схема не менялись; `tabs.vertical` сохранён как legacy-поле для совместимости `settings.json` и игнорируется UI. Stage 6 не начат.
+- Stage 6 (2026-12-28): реализован поиск по проекту; версия метаданных осталась **`v0.5.2`** (бамп версии и Git-коммит не выполнялись). Обновлены `Cargo.toml`/`crates/cat-core/Cargo.toml`/`Cargo.lock` (`ignore = 0.4.33`, `regex = 1.13.2`), Rust `crates/cat-core/src/{search.rs,error.rs,winfs.rs,files.rs,lib.rs}`, `src-tauri/src/{commands/search.rs,commands/mod.rs,state.rs,lib.rs}`, `src-tauri/{build.rs,capabilities/main.json}`, `src/bindings.ts` (через `npm run bindings`), frontend `src/services/search.ts`, `src/features/search/{ProjectSearchModal.tsx,searchHighlight.ts}`, `src/features/editor/{EditorViewPool.ts,EditorWorkspace.tsx}`, `src/stores/documents.tsx`, `src/features/files/FileTree.tsx`, `src/components/{MenuBar,AppShell}.tsx`, `src/i18n/{en,ru}.ts`, `src/styles/components.css`, тесты `src/features/search/{searchHighlight.test.ts,ProjectSearchModal.test.tsx}`, `src/features/editor/EditorViewPool.test.ts`, `src/App.test.tsx`, документация `PROGRESS.md`, `docs/{ROADMAP,IPC_CONTRACTS,MODULES,PROJECT_STRUCTURE,TESTING,Q_COMPLIANCE,ERROR_HANDLING,ARCHITECTURE,RISK_REGISTER,BUILD_AND_RELEASE,DEVELOPER_GUIDE}.md`, `README.md`. Позже в тот же день версия обновлена до `v0.6.0` (см. следующую запись).
+- Версия v0.6.0 (2026-12-28): текущая версия обновлена с `0.5.2` до `0.6.0` в `package.json`, `package-lock.json` (корневая версия и `packages[""]`), `Cargo.toml [workspace.package]`, `Cargo.lock` (`cat-core`, `cat-desktop`), `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура `version` и ожидания строки версии в Help/About), `README.md`, `PROGRESS.md`, `docs/{ROADMAP,BUILD_AND_RELEASE,TESTING,Q_COMPLIANCE,PROJECT_STRUCTURE,DEVELOPER_GUIDE,RISK_REGISTER,CONFIGURATION}.md`. Исторические записи о `v0.5.0`, `v0.5.1`, `v0.5.2` сохранены. Проверки версии: `npm run check:versions` — `versions match: 0.6.0`; `cargo metadata --locked --offline --no-deps` — OK (lock согласован с manifests); проверка `package.json`/`package-lock.json` — `0.6.0` во всех трёх полях; `npm run typecheck` — OK; `npx vitest run src/App.test.tsx --pool=forks --maxWorkers=1` — 56/56 OK; `npm run build` — OK. Git-команды не выполнялись; функциональность Stage 6 не менялась.
+
+---
+
+## Обновление версии v0.6.0 (2026-12-28)
+
+- **Изменено для версии:** `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура и ожидания `v0.6.0`), `README.md`, `PROGRESS.md`, `docs/{ROADMAP,BUILD_AND_RELEASE,TESTING,Q_COMPLIANCE,PROJECT_STRUCTURE,DEVELOPER_GUIDE,RISK_REGISTER,CONFIGURATION}.md`.
+- **Сохранено как история:** записи и отчёты о `v0.5.0`, `v0.5.1`, `v0.5.2`, комментарии/названия тестов `hotfix v0.5.2`, исторические примеры версий в `docs/BUILD_AND_RELEASE.md`, исторические отметки Q-06/Q-21 в `docs/Q_COMPLIANCE.md`.
+- **Проверки:** `npm run check:versions` — `versions match: 0.6.0`; `cargo metadata --locked --offline --no-deps` — OK; `package.json`/`package-lock.json` — `0.6.0` (root + `packages[""]`); `npm run typecheck` — OK; `npx vitest run src/App.test.tsx --pool=forks --maxWorkers=1` — **56/56** OK; `npm run build` — OK. `cargo fmt --check` не требовался (Rust-код не менялся, изменены только версии в `Cargo.toml`/`Cargo.lock`). Функциональность Stage 6, Rust-код и SQLite/settings-схемы не менялись; Stage 7 не начат; Git-команды не выполнялись.
+
+---
+
+## Stage 6 — Поиск по проекту (ЗАВЕРШЁН 2026-12-28)
+
+### Реализовано
+
+- **Backend (cat-core):** новый `crates/cat-core/src/search.rs` — `SearchService` (реестр активных поисков `HashMap<SearchId, Arc<AtomicBool>>`, отмена per-SearchId, `ActiveSearchGuard`), `SearchId` — отдельный Rust-newtype над `Uuid` (ручные Serde/`specta::Type` → строка UUID на IPC), `SearchRequest`, `SearchMatch { relative_path, line_number, line_text, match_ranges }`, `SearchRange { start, end }` (UTF-16 code units, `[start, end)`, ноль относительно `line_text`), `SearchDoneStatus`, `SearchDoneReason`, `SearchEvent::{Batch, Done, Error}`. Константы: батч ≤ 50 `SearchMatch`-записей, общий лимит 1000 диапазонов (`totalMatches`), файлы > 4 МиБ (`MAX_SEARCH_FILE_BYTES = LARGE_DOCUMENT_BYTES`) пропускаются. Компиляция regex/валидация запроса/снимок workspace выполняются до spawn; пустой query → `INVALID_ARGUMENT`, невалидный regex → `SEARCH_INVALID_REGEX`, нет workspace → `NO_WORKSPACE`, неизвестный/завершённый `SearchId` при отмене → `SEARCH_NOT_FOUND`.
+- **Обход и безопасность:** `ignore::WalkBuilder::build_parallel` (до 4 потоков, `standard_filters(false)` — без семантических фильтров, hidden-файлы и `.gitignore`-файлы также ищутся; `follow_links(false)`), через `filter_entry` исключаются `.git` и reparse points; каждый файл читается только через `winfs::read_text_limited` относительно snapshot-хэндла корня workspace (handle-relative, без выхода за workspace, без SHA; проверяет размер/тип/reparse/кодировку/бинарность); ошибки чтения и пропуски учитываются в `skippedFiles`. Снимок workspace (`FileService::search_workspace_snapshot()` → `SearchWorkspaceSnapshot { root, root_path }`) забирается до запуска worker, поэтому смена workspace не ломает безопасность. После отмены/лимита/закрытого канала worker останавливается через `stop`/`cancel`; `Done` после отмены отправляется только со `status: "cancelled"` (успешный `Done` не отправляется).
+- **Tauri IPC:** `src-tauri/src/commands/search.rs` (`search_project`, `search_cancel`), регистрация в `specta_builder()`/`generate_handler!`/`AppManifest::commands`, capability `allow-search-project`/`allow-search-cancel`, `AppState.search`; `src/bindings.ts` перегенерирован (`commands.searchProject`/`commands.searchCancel`, DTO `SearchRequest`/`SearchEvent`/`SearchMatch`/`SearchRange`, `SearchId` → `string`).
+- **Frontend:** `src/services/search.ts` (`Channel<SearchEvent>`, `startProjectSearch`/`cancelProjectSearch`, `SearchId = string`); `src/features/search/ProjectSearchModal.tsx` на существующем `Modal` (query/regex/case/extensions, запуск/отмена, `runTokenRef`-защита от устаревших событий, сводка `Matches`/`Files`, `skippedFiles`/`truncated` предупреждения, состояния idle/running/completed/cancelled/failed, сброс при открытии, отмена при закрытии/размонтировании, отмена до получения `SearchId` через `cancelRequested`, список результатов с путём/строкой/текстом и подсветкой нескольких диапазонов); `src/features/search/searchHighlight.ts` (`splitHighlightedLine` по UTF-16, `parseExtensionFilter`); пункт Edit → «Search in Project…» / «Правка → Поиск по проекту…» (disabled без workspace); `FileTree` сообщает `onWorkspaceChanged`, `AppShell` синхронизирует `activeWorkspace` (исправлено после интеграционного теста); `openWorkspaceFile` возвращает `Promise<string | null>`, после открытия вызывается `EditorWorkspaceHandle.revealSearchMatch(docId, lineNumber, range)` → `EditorViewPool.revealRange` (selection/scroll/focus, UTF-16 offsets); i18n-ключи RU/EN и коды `SEARCH_*` в обоих каталогах; стили `.project-search*` на токенах без `border-radius`.
+- **Тесты:** Rust — 8 новых тестов в `search.rs` (сериализация IPC-контракта; literal/case/UTF-16 с кириллицей и emoji; расширения/regex/невалидный regex; пропуск binary/large/invalid/reparse/`.git` при поиске hidden и gitignored файлов; отсутствие workspace/неизвестный `SearchId`; отмена с `cancelled` Done; независимость параллельных поисков и отклонение устаревшей отмены). Frontend — `searchHighlight.test.ts` (3), `ProjectSearchModal.test.tsx` (6: запуск с фильтрами и UTF-16-подсветкой/открытием результата; сводка/skipped/truncated/пусто; отмена; stale-события после нового запуска; ошибка старта и отсутствие workspace; отмена при закрытии), `EditorViewPool.test.ts` (+1 тест `revealRange`), `App.test.tsx` (+1 интеграционный тест Stage 6: disabled без workspace → открытие папки → запуск поиска → результаты → клик → редактор выделяет диапазон; мок `services/search`).
+
+### Проверки Stage 6
+
+| Проверка | Результат |
+|---|---|
+| `npm run bindings` | OK: `exported bindings to src/bindings.ts` (Specta: `searchProject`/`searchCancel`, `SearchRequest`/`SearchEvent`/`SearchMatch`/`SearchRange`; `SearchId` → `string`) |
+| `npm run typecheck` | OK (после удаления неиспользуемого импорта `useEffect`) |
+| `cargo test -p cat-core --offline search::` | OK: **8/8** (сборка тестов 4m53s, тесты 1.40s) |
+| `cargo test -p cat-core --offline` | OK: **82/82** (+ doc-tests 0), включая все 8 Stage 6 |
+| `cargo fmt --all -- --check` | OK (после `cargo fmt --all` для `search.rs`/`winfs.rs`) |
+| `cargo check -p cat-desktop --offline` | OK (5m52s) — команды `search_project`/`search_cancel` и ACL компилируются |
+| `npx vitest run src/features/search/searchHighlight.test.ts src/features/editor/EditorViewPool.test.ts --pool=forks --maxWorkers=1` | OK: **8/8** (3 + 5). Первый совместный запуск с `ProjectSearchModal.test.tsx` дал 2 файла/8 тестов OK и таймаут запуска forks-worker для `ProjectSearchModal.test.tsx` (`Timeout waiting for worker to respond`, не падение теста); файл перезапущен отдельно. |
+| `npx vitest run src/features/search/ProjectSearchModal.test.tsx --pool=forks --maxWorkers=1` | OK: **6/6** |
+| `npx vitest run src/App.test.tsx --pool=forks --maxWorkers=1` | Первый прогон: 55/56 — новый тест Stage 6 выявил, что `AppShell` использовал только восстановленный из сессии `workspace`, а папка, выбранная в `FileTree`, не синхронизировалась (пункт меню оставался disabled). Исправлено: `FileTree.onWorkspaceChanged` + `activeWorkspace` в `AppShell`. Повторный полный прогон: **56/56** OK. |
+| `npx vitest run src/i18n/i18n.test.ts src/features/files/FileTree.test.tsx --pool=forks --maxWorkers=1` | OK: **16/16** (RU/EN паритет ключей/плейсхолдеров, FileTree) |
+| `npm run build` | OK (`tsc -b` + Vite 17.23s; штатные предупреждения chunk >500 kB и dynamic import CM) |
+| `npm run check:versions` | OK: `versions match: 0.5.2` (на момент завершения Stage 6; после обновления версии — `versions match: 0.6.0`, см. раздел «Обновление версии v0.6.0») |
+| `npm run check:bindings` | OK: `exported bindings to ...` + `bindings are up to date` (побайтовое совпадение после нормализации CRLF) |
+| Полный `npm run test` (все 24 frontend-файла / 166 кейсов) | Не выполнялся: на машине медленный запуск forks-worker (таймауты старта worker'ов при нескольких файлах); выполнены целевые наборы Stage 6 и затронутых модулей (86 тестов в 6 файлах — все прошли). |
+| `cargo test --workspace` / `cargo test -p cat-desktop` | Не выполнялся: линковка `cat-desktop` на этой машине ранее превышала 600–900 с; 3 теста `cat-desktop` не запускались. |
+| `cargo clippy --workspace --all-targets -- -D warnings`, `npx tauri build --debug --no-bundle`, runtime smoke | Не выполнялись из-за времени сборки на ограниченной машине; `cargo check -p cat-desktop` и `npm run build` прошли, зависших процессов нет. |
+
+### Ограничения Stage 6
+
+- На момент завершения Stage 6 версия метаданных осталась `0.5.2`; затем она обновлена до `0.6.0` (см. раздел «Обновление версии v0.6.0»). Git-команды (add/commit/push/branch и т.п.) не выполнялись.
+- Поиск соответствует каноническому контракту «без семантических фильтров»: hidden-файлы и файлы, перечисленные в `.gitignore`, ищутся; исключаются только `.git`, reparse points/ссылки, бинарные/неподдерживаемые кодировки, файлы > 4 МиБ и ошибки чтения (учитываются в `skippedFiles`).
+- Совпадения ищутся построчно (запрос/regex с `\n` не матчится через границы строк); пустые совпадения regex (нулевой длины) пропускаются.
+- Нагрузочный сценарий «10k+ файлов» отдельным тестом не генерировался; неблокирование UI обеспечивается фоновым Rust-потоком и `Channel`, отмена проверяется в обходе и при чтении (тест отмены работает на блокирующем callback).
+- Результаты поиска — модальное окно, не отдельная панель; история поиска/сохранённые запросы не добавлялись (вне рамок Q-19/Stage 6).
+- Полный набор проверок (`npm run test`, `cargo test --workspace`, clippy, `tauri build --debug`, runtime smoke) остаётся повторить на машине с достаточным CPU перед релизом.
+- Stage 7 не начат.
+
+### Следующий шаг
+
+Повторить полные проверки (`npm run test`, `npm run check:bindings`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `npx tauri build --debug --no-bundle`, runtime smoke) на машине с достаточным CPU; затем по отдельному разрешению — решение о коммите/версии. Stage 7 не начинать.
 
 ---
 

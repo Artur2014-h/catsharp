@@ -13,6 +13,7 @@ import type {
   Settings_Serialize,
 } from "./bindings";
 import { DEFAULT_SETTINGS } from "./stores/settings";
+import type { SearchEvent } from "./services/search";
 
 const mocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
@@ -52,6 +53,8 @@ const mocks = vi.hoisted(() => ({
   checkDocumentStamp: vi.fn(),
   closeDocument: vi.fn(),
   formatDocument: vi.fn(),
+  startProjectSearch: vi.fn(),
+  cancelProjectSearch: vi.fn(),
 }));
 
 vi.mock("./services/settings", () => ({
@@ -78,6 +81,10 @@ vi.mock("./services/window", () => ({
 }));
 vi.mock("./services/editor", () => ({
   formatDocument: mocks.formatDocument,
+}));
+vi.mock("./services/search", () => ({
+  startProjectSearch: mocks.startProjectSearch,
+  cancelProjectSearch: mocks.cancelProjectSearch,
 }));
 
 vi.mock("./services/files", () => ({
@@ -106,7 +113,7 @@ vi.mock("./services/files", () => ({
 
 const appInfoFixture: AppInfo = {
   name: "cat#",
-  version: "0.5.2",
+  version: "0.6.0",
   identifier: "com.catsharp.desktop",
   settingsSchemaVersion: 1,
   dbSchemaVersion: 2,
@@ -232,6 +239,7 @@ beforeEach(() => {
   mocks.createUntitledDocument.mockResolvedValue({ ...untitledFixture });
   mocks.closeDocument.mockResolvedValue(undefined);
   mocks.checkDocumentStamp.mockResolvedValue("unchanged");
+  mocks.cancelProjectSearch.mockResolvedValue(undefined);
   media = installMatchMedia(false);
 });
 
@@ -394,7 +402,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Editor" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
     expect(document.querySelector(".cm-editor")).toBeTruthy();
-    expect(await screen.findByText("Version v0.5.2")).toBeTruthy();
+    expect(await screen.findByText("Version v0.6.0")).toBeTruthy();
 
     // Panel visibility is controlled from the View menu only.
     clickViewToggle("Terminal");
@@ -454,7 +462,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Редактор" })).toBeTruthy();
     expect(screen.getByText("Папка не открыта")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Открыть папку…" })).toBeTruthy();
-    expect(await screen.findByText("Версия v0.5.2")).toBeTruthy();
+    expect(await screen.findByText("Версия v0.6.0")).toBeTruthy();
     expect(document.documentElement.lang).toBe("ru");
 
     const saved = mocks.saveSettings.mock.calls[0]?.[0] as Settings;
@@ -465,7 +473,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "О программе cat#" }));
     dialog = screen.getByRole("dialog", { name: "О программе cat#" });
     expect(dialog.textContent).toContain("Лёгкий текстовый редактор с возможностями минималистичной IDE.");
-    expect(dialog.textContent).toContain("Версия v0.5.2");
+    expect(dialog.textContent).toContain("Версия v0.6.0");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Switch back to English through Settings and verify menus/status flip back.
@@ -481,7 +489,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
     expect(await screen.findByRole("heading", { name: "Explorer" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
-    expect(await screen.findByText("Version v0.5.2")).toBeTruthy();
+    expect(await screen.findByText("Version v0.6.0")).toBeTruthy();
     expect(document.documentElement.lang).toBe("en");
 
     const secondSave = mocks.saveSettings.mock.calls[1]?.[0] as Settings;
@@ -499,7 +507,7 @@ describe("App Stage 2 shell", () => {
 
     const dialog = screen.getByRole("dialog", { name: "About cat#" });
     expect(dialog.textContent).toContain("A lightweight text editor with minimalist IDE capabilities.");
-    expect(dialog.textContent).toContain("Version v0.5.2");
+    expect(dialog.textContent).toContain("Version v0.6.0");
     expect(document.activeElement).toBe(dialog.querySelector("[data-autofocus]"));
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -1436,7 +1444,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(aboutLogo?.querySelector("path")?.getAttribute("d")).toBe(logoPath);
     expect(dialog.querySelector("img")).toBeNull();
     expect(within(dialog).getByText("cat#")).toBeTruthy();
-    expect(dialog.textContent).toContain("Version v0.5.2");
+    expect(dialog.textContent).toContain("Version v0.6.0");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Both instances inherit the accent color through currentColor, so they
@@ -1458,7 +1466,7 @@ describe("App UI hotfix v0.3.3", () => {
       "About cat#",
     ]);
     expect(within(helpMenu).getAllByRole("separator")).toHaveLength(1);
-    const versionInfo = within(helpMenu).getByText("Version v0.5.2");
+    const versionInfo = within(helpMenu).getByText("Version v0.6.0");
     expect(versionInfo.closest("button")).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
 
@@ -1470,7 +1478,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(within(ruHelp).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "О программе cat#",
     ]);
-    const ruVersion = within(ruHelp).getByText("Версия v0.5.2");
+    const ruVersion = within(ruHelp).getByText("Версия v0.6.0");
     expect(ruVersion.closest("button")).toBeNull();
   });
 
@@ -2749,5 +2757,75 @@ describe("Stage 5 session and settings", () => {
     );
     expect(mocks.sessionSave).toHaveBeenCalled();
     expect(mocks.acknowledgeClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Stage 6 project search", () => {
+  it("opens Search in Project from Edit, streams results and jumps to the selected match", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+
+    // Without a workspace the menu item is disabled.
+    openEditMenu();
+    expect(
+      (screen.getByRole("menuitem", { name: "Search in Project…" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    await openNotesFromExplorer();
+    let emit: ((event: SearchEvent) => void) | undefined;
+    mocks.startProjectSearch.mockImplementation(
+      async (_request: unknown, handler: (event: SearchEvent) => void) => {
+        emit = handler;
+        return "search-ui-1";
+      },
+    );
+
+    clickEditAction("Search in Project…");
+    const dialog = await screen.findByRole("dialog", { name: "Search in Project" });
+    fireEvent.change(within(dialog).getByLabelText("Search for"), {
+      target: { value: "hello" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Search" }));
+
+    await waitFor(() => expect(mocks.startProjectSearch).toHaveBeenCalledTimes(1));
+    expect(mocks.startProjectSearch.mock.calls[0]?.[0]).toEqual({
+      query: "hello",
+      regex: false,
+      caseSensitive: false,
+      extensions: [],
+    });
+    const match = {
+      relativePath: "notes.txt",
+      lineNumber: 1,
+      lineText: "hello",
+      matchRanges: [{ start: 0, end: 5 }],
+    };
+    act(() => {
+      emit?.({ type: "batch", matches: [match] });
+      emit?.({
+        type: "done",
+        status: "completed",
+        reason: null,
+        totalMatches: 1,
+        filesScanned: 1,
+        skippedFiles: 0,
+        truncated: false,
+        elapsedMs: 1,
+      });
+    });
+
+    const result = await within(dialog).findByRole("button", {
+      name: "Open notes.txt at line 1",
+    });
+    fireEvent.click(result);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Search in Project" })).toBeNull(),
+    );
+    await waitFor(() => {
+      const selection = editorView().state.selection.main;
+      expect(selection.from).toBe(0);
+      expect(selection.to).toBe(5);
+    });
   });
 });

@@ -389,6 +389,37 @@ export class EditorViewPool {
     return true;
   }
 
+  /**
+   * Selects a one-based line and optional UTF-16 range inside that line,
+   * scrolls it into view and focuses the editor. Returns false when the tab
+   * has no live view.
+   */
+  revealRange(
+    tabId: string,
+    lineNumber: number,
+    range?: { start: number; end: number },
+  ): boolean {
+    const view = this.getView(tabId);
+    if (!view) return false;
+    const totalLines = view.state.doc.lines;
+    const lineNo = Math.max(1, Math.min(totalLines, Math.trunc(lineNumber)));
+    const line = view.state.doc.line(lineNo);
+    let anchor = line.from;
+    let head = line.from;
+    if (range) {
+      const start = Math.max(0, Math.min(line.length, Math.trunc(range.start)));
+      const end = Math.max(start, Math.min(line.length, Math.trunc(range.end)));
+      anchor = line.from + start;
+      head = line.from + end;
+    }
+    view.dispatch({
+      selection: { anchor, head },
+      effects: EditorView.scrollIntoView(anchor, { y: "center" }),
+    });
+    view.focus();
+    return true;
+  }
+
   destroyAll(): void {
     for (const tabId of [...this.entries.keys()]) this.destroy(tabId);
   }

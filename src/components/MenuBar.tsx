@@ -19,6 +19,7 @@ export type MenuBarProps = {
   onUndo: () => void;
   onRedo: () => void;
   onFindReplace: () => void;
+  onSearchProject: () => void;
   onFormatDocument: () => void;
   onSplitRight: () => void;
   onSplitDown: () => void;
@@ -32,6 +33,7 @@ export type MenuBarProps = {
   canClose: boolean;
   canEdit: boolean;
   canFind: boolean;
+  canSearchProject: boolean;
   canFormat: boolean;
   canSplit: boolean;
   canClosePane: boolean;
@@ -94,6 +96,7 @@ export function MenuBar(props: MenuBarProps) {
     onUndo,
     onRedo,
     onFindReplace,
+    onSearchProject,
     onFormatDocument,
     onSplitRight,
     onSplitDown,
@@ -107,6 +110,7 @@ export function MenuBar(props: MenuBarProps) {
     canClose,
     canEdit,
     canFind,
+    canSearchProject,
     canFormat,
     canSplit,
     canClosePane,
@@ -308,6 +312,12 @@ export function MenuBar(props: MenuBarProps) {
               <div className="menu__separator" role="separator" />
               <MenuItemButton disabled={!canFind} onSelect={() => runAndClose(onFindReplace)}>
                 {t("menu.edit.findReplace")}
+              </MenuItemButton>
+              <MenuItemButton
+                disabled={!canSearchProject}
+                onSelect={() => runAndClose(onSearchProject)}
+              >
+                {t("menu.edit.searchProject")}
               </MenuItemButton>
               <div className="menu__separator" role="separator" />
               <MenuItemButton disabled={!canFormat} onSelect={() => runAndClose(onFormatDocument)}>

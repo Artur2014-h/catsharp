@@ -6,6 +6,7 @@ use cat_core::close::CloseCoordinator;
 use cat_core::db::Database;
 use cat_core::error::{AppError, ErrorCode};
 use cat_core::files::FileService;
+use cat_core::search::SearchService;
 use cat_core::session::SessionService;
 use cat_core::settings::{SettingsStore, SETTINGS_FILE_NAME};
 use tauri::{AppHandle, Manager};
@@ -20,6 +21,7 @@ pub struct AppState {
     pub db: Arc<Database>,
     pub settings: Arc<SettingsStore>,
     pub files: Arc<FileService>,
+    pub search: Arc<SearchService>,
     pub session: Arc<SessionService>,
     pub window_state: Arc<WindowStateStore>,
     pub close: Arc<Mutex<CloseCoordinator>>,
@@ -61,6 +63,7 @@ impl AppState {
         let db = Arc::new(db);
         let settings = Arc::new(SettingsStore::new(data_dir.join(SETTINGS_FILE_NAME)));
         let files = Arc::new(FileService::new());
+        let search = Arc::new(SearchService::new());
         let session = Arc::new(SessionService::new(
             Arc::clone(&db),
             Arc::clone(&files),
@@ -78,6 +81,7 @@ impl AppState {
             db,
             settings,
             files,
+            search,
             session,
             window_state,
             close: Arc::new(Mutex::new(CloseCoordinator::new())),

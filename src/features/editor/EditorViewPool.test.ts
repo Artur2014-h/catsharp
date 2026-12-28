@@ -174,4 +174,28 @@ describe("EditorViewPool", () => {
     pool.destroyAll();
     element.remove();
   });
+
+  it("reveals a line and a UTF-16 match range for project search results", () => {
+    const pool = new EditorViewPool();
+    const element = host();
+    const view = pool.ensureView(
+      options({ initialText: "first\n😀 foo бар foo\nlast" }),
+    );
+    pool.attach("tab-1", element);
+    expect(pool.revealRange("tab-1", 2, { start: 3, end: 6 })).toBe(true);
+    const line = view.state.doc.line(2);
+    expect(line.text).toBe("😀 foo бар foo");
+    expect(view.state.selection.main.from).toBe(line.from + 3);
+    expect(view.state.selection.main.to).toBe(line.from + 6);
+
+    expect(pool.revealRange("tab-1", 2, { start: 11, end: 14 })).toBe(true);
+    expect(view.state.selection.main.from).toBe(line.from + 11);
+    expect(view.state.selection.main.to).toBe(line.from + 14);
+
+    // Out-of-range line/range values clamp instead of throwing.
+    expect(pool.revealRange("tab-1", 999, { start: 999, end: 1000 })).toBe(true);
+    expect(pool.revealRange("missing-tab", 1)).toBe(false);
+    pool.destroyAll();
+    element.remove();
+  });
 });

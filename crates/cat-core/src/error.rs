@@ -61,6 +61,9 @@ pub enum ErrorCode {
     DraftSequenceGap,
     DraftCorrupt,
     DraftIo,
+    SearchInvalidRegex,
+    SearchNotFound,
+    SearchIo,
 }
 
 /// Who is responsible for the failure and how the UI should present it.

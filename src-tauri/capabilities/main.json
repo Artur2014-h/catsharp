@@ -18,6 +18,8 @@
     "allow-draft-checkpoint",
     "allow-draft-read",
     "allow-draft-delete",
+    "allow-search-project",
+    "allow-search-cancel",
     "allow-close-ready",
     "allow-workspace-pick",
     "allow-workspace-close",

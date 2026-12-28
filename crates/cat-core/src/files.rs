@@ -33,6 +33,14 @@ pub struct WorkspaceInfo {
     pub root_path: String,
 }
 
+/// Captured workspace root for a background search. The duplicated directory
+/// handle keeps all file reads handle-relative even if the UI workspace changes
+/// while the search is running.
+pub struct SearchWorkspaceSnapshot {
+    pub root: OwnedHandle,
+    pub root_path: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum FsEntryKind {
@@ -401,6 +409,16 @@ impl FileService {
         Ok(inner.workspace.as_ref().map(|ws| WorkspaceInfo {
             root_path: ws.display_path.clone(),
         }))
+    }
+
+    /// Duplicates the current workspace root handle for a background search.
+    pub fn search_workspace_snapshot(&self) -> Result<SearchWorkspaceSnapshot, AppError> {
+        let inner = self.lock()?;
+        let ws = inner.workspace()?;
+        Ok(SearchWorkspaceSnapshot {
+            root: winfs::duplicate_handle(&ws.root)?,
+            root_path: ws.display_path.clone(),
+        })
     }
 
     pub fn list_dir(&self, rel_dir: &str) -> Result<DirListing, AppError> {

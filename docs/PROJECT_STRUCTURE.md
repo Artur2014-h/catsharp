@@ -1,14 +1,14 @@
 # cat# — Структура проекта
 
-Актуально для **v0.5.2 (Stage 1–5 + hotfix v0.3.1–v0.3.3/v0.4.1/v0.5.1/v0.5.2)**. Ниже разделены фактическое дерево Stage 1–5 и планируемые модули последующих этапов; будущие файлы не являются существующими.
+Актуально для **v0.6.0 (Stage 1–6 + hotfix v0.3.1–v0.3.3/v0.4.1/v0.5.1/v0.5.2)**. Ниже разделены фактическое дерево Stage 1–6 и планируемые модули последующих этапов; будущие файлы не являются существующими.
 
-## 1. Фактическое дерево Stage 1–5
+## 1. Фактическое дерево Stage 1–6
 
 ```text
 cat#/
-├─ Cargo.toml / Cargo.lock            # workspace: crates/cat-core, src-tauri; version 0.5.2
+├─ Cargo.toml / Cargo.lock            # workspace: crates/cat-core, src-tauri; version 0.6.0
 ├─ rust-toolchain.toml                # Rust 1.100.1 (channel), rustfmt + clippy
-├─ package.json / package-lock.json   # v0.5.2; React 19, TypeScript 7, Vite 8, Vitest 5, CM6
+├─ package.json / package-lock.json   # v0.6.0; React 19, TypeScript 7, Vite 8, Vitest 5, CM6
 ├─ index.html / vite.config.ts / tsconfig*.json
 ├─ README.md / PROGRESS.md
 ├─ docs/                              # 15 Markdown-документов (см. README.md)
@@ -21,15 +21,16 @@ cat#/
 │     └─ src/
 │        ├─ lib.rs
 │        ├─ config.rs                 # AppInfo, версии схем, APP_VERSION
-│        ├─ error.rs                  # AppError, ErrorCode (49 кодов Stage 1–5), ErrorKind
+│        ├─ error.rs                  # AppError, ErrorCode (52 кода Stage 1–6), ErrorKind
 │        ├─ close.rs                  # CloseCoordinator (close handshake)
 │        ├─ db.rs                     # SQLite, PRAGMA, миграции v0→v1→v2
 │        ├─ settings.rs               # settings.json v1, валидация, импорт/экспорт
 │        ├─ session.rs                # SessionService, сессия, черновики, Draft* DTO
 │        ├─ window_state.rs           # валидация/сериализация геометрии окна
 │        ├─ path.rs                   # RelPath, LeafName (лексическая валидация)
-│        ├─ winfs.rs                  # handle-based WinFs, файловые примитивы, корзина SHFileOperationW
-│        ├─ files.rs                  # FileService: workspace, grants, документы, cat-asset scope
+│        ├─ winfs.rs                  # handle-based WinFs, файловые примитивы, read_text_limited, корзина SHFileOperationW
+│        ├─ files.rs                  # FileService: workspace, grants, документы, cat-asset scope, SearchWorkspaceSnapshot
+│        ├─ search.rs                 # SearchService: WalkBuilder-обход, SearchId/SearchMatch/SearchRange/SearchEvent, отмена, лимиты
 │        ├─ process.rs                # ProcessRunner (Job Object, лимиты, timeout/отмена)
 │        ├─ formatters.rs             # rustfmt/black/prettier профили
 │        └─ test_support.rs           # cfg(test) helper (fake executable)
@@ -41,7 +42,7 @@ cat#/
 │  ├─ gen/schemas/*.json              # генерируется tauri-build
 │  └─ src/
 │     ├─ main.rs / lib.rs             # Tauri builder, cat-asset handler, close timeout, capabilities
-│     ├─ state.rs                     # AppState (db, settings, files, session, window_state, close)
+│     ├─ state.rs                     # AppState (db, settings, files, session, search, window_state, close)
 │     ├─ window.rs                    # WindowStateStore, debounced capture
 │     ├─ bin/export_bindings.rs       # генерация src/bindings.ts
 │     └─ commands/
@@ -51,15 +52,17 @@ cat#/
 │        ├─ session.rs                # bootstrap, session_save, draft_*
 │        ├─ window.rs                 # close_ready
 │        ├─ files.rs                  # workspace_*, document*, grant*, pick_*
+│        ├─ search.rs                 # search_project, search_cancel
 │        └─ editor.rs                 # format_document
 └─ src/
    ├─ main.tsx / App.tsx / bindings.ts / vite-env.d.ts
    ├─ test/setup.ts
-   ├─ services/{app,editor,errors,files,session,settings,window}.ts  # единственная точка IPC
+   ├─ services/{app,editor,errors,files,search,session,settings,window}.ts  # единственная точка IPC
    ├─ stores/{settings.tsx,documents.tsx}
    ├─ components/{AppShell,MenuBar,StatusBar,Toast,Modal,SidePanel,IconButton,Tooltip,AnchoredPopup,Stage1Probe,icons}.tsx
    ├─ features/editor/{CodeMirrorEditor.tsx,documentDisplay.ts,layout.ts,languages.ts,completion.ts,editorExtensions.ts,EditorViewPool.ts,EditorWorkspace.tsx,search.ts,FindReplaceModal.tsx,splitSizing.ts} + тесты
    ├─ features/files/{FileTree.tsx,explorerToolbarLayout.ts} + тесты
+   ├─ features/search/{ProjectSearchModal.tsx,searchHighlight.ts} + тесты
    ├─ features/session/{draftJournal,sessionLayout,useCloseHandshake,closeHandshake}.ts + тесты
    ├─ features/settings/SettingsModal.tsx
    ├─ features/themes/{theme.ts,useResolvedTheme.ts} + тест
@@ -69,15 +72,12 @@ cat#/
 
 Фронтенд-тесты размещены рядом с модулями (`*.test.ts`/`*.test.tsx`); Rust-тесты — inline в модулях `#[cfg(test)]`. Отдельного каталога `tests/` нет.
 
-## 2. Планируемые модули Stage 6–15 (Planned)
+## 2. Планируемые модули Stage 7–15 (Planned)
 
-Ни один из перечисленных ниже файлов/модулей в Stage 1–5 не создан; имена являются целевыми и уточняются при реализации соответствующего этапа.
+Ни один из перечисленных ниже файлов/модулей в Stage 1–6 не создан; имена являются целевыми и уточняются при реализации соответствующего этапа.
 
 ```text
 crates/cat-core/src/
-├─ search.rs                 # Planned — Stage 6: параллельный обход ignore::WalkBuilder,
-│                            #   поиск/отмена, SearchId (UUID newtype),
-│                            #   SearchMatch (relative_path, line_number, line_text, match_ranges UTF-16), батчи в Channel
 ├─ terminal/                 # Planned — Stage 7: PTY/ConPTY, shell-профили, batcher
 ├─ git/                      # Planned — Stage 8: CLI-адаптер, repo root, status/ops/history/diff
 ├─ backup.rs                 # Planned — Stage 12: .catbackup zip, staging, restore marker
@@ -85,12 +85,10 @@ crates/cat-core/src/
 └─ updates.rs                # Planned — Stage 12: HTTPS manifest, semver, UpdateCheck
 
 src-tauri/src/commands/
-├─ search.rs                 # Planned — Stage 6: search_project/search_cancel (имена файлов целевые)
 ├─ terminal.rs               # Planned — Stage 7: terminal_open/write/resize/close
 └─ git.rs                    # Planned — Stage 8: git_* команды
 
 src/features/
-├─ search/                   # Planned — Stage 6: UI результатов поиска по проекту
 ├─ terminal/                 # Planned — Stage 7: xterm, каналы
 ├─ git/                      # Planned — Stage 8: Git-панель
 ├─ diff/                     # Planned — Stage 9: MergeView, sync scroll
@@ -104,22 +102,21 @@ scripts/ (Planned — Stage 15)
 
 ## 3. Зависимости
 
-### Фактические (Stage 1–5; зафиксированы в `package.json`/`Cargo.toml` и lock-файлах)
+### Фактические (Stage 1–6; зафиксированы в `package.json`/`Cargo.toml` и lock-файлах)
 
 - **Frontend:** React 19, TypeScript 7, Vite 8, Vitest 5, jsdom, Testing Library, `@tauri-apps/api`, `@tauri-apps/cli`, CodeMirror 6 (`@codemirror/state`, `view`, `language`, `commands`, `search`, `autocomplete`, `legacy-modes`, `codemirror`) и языковые пакеты `@codemirror/lang-*` (cpp, css, html, java, javascript, json, markdown, php, python, rust, sql, xml, yaml), `@lezer/highlight`.
-- **Rust:** `tauri` 2.13.1, `tauri-plugin-dialog`, `tauri-build` 2.8.1, `specta`/`tauri-specta`/`specta-typescript`, `serde`, `serde_json`, `rusqlite` (bundled), `uuid`, `sha2`, `percent-encoding`, `windows`, `tracing`.
-- **Намеренно отсутствуют:** `walkdir` (для поиска Stage 6 используется только `ignore::WalkBuilder`), `thiserror` (удалён на Stage 1), `trash` (корзина реализована через `SHFileOperationW`), а также библиотеки UI-фреймворков/иконок.
+- **Rust:** `tauri` 2.13.1, `tauri-plugin-dialog`, `tauri-build` 2.8.1, `specta`/`tauri-specta`/`specta-typescript`, `serde`, `serde_json`, `rusqlite` (bundled), `uuid`, `sha2`, `percent-encoding`, `windows`, `tracing`, `ignore = 0.4.33` (обход `ignore::WalkBuilder`), `regex = 1.13.2` (линейный regex; без lookaround/backrefs).
+- **Намеренно отсутствуют:** `walkdir` как прямая зависимость (используется только `ignore::WalkBuilder`; `walkdir` присутствует лишь транзитивно внутри `ignore`), `thiserror` (удалён на Stage 1), `trash` (корзина реализована через `SHFileOperationW`), а также библиотеки UI-фреймворков/иконок.
 
-### Планируемые (Stage 6–15; в манифесты ещё не добавлены)
+### Планируемые (Stage 7–15; в манифесты ещё не добавлены)
 
-- **Stage 6 (поиск):** `ignore` (обход `ignore::WalkBuilder`; `walkdir` параллельно не добавляется), `regex` (линейный regex для поиска).
 - **Stage 7 (терминал):** `portable-pty` (Rust), `@xterm/xterm`, `@xterm/addon-fit` (frontend).
 - **Stage 9 (Diff):** `@codemirror/merge`.
 - **Stage 10 (Markdown):** `react-markdown`, `remark-gfm`, `rehype-sanitize`.
 - **Stage 12 (backup/logging/updates):** `zip`, `semver`, HTTPS-клиент с rustls (`ureq`/`reqwest` — выбор при реализации), `tracing-subscriber` (файловый журнал).
 - **Stage 15 (release):** скрипты сборки/упаковки; новых Rust/npm-зависимостей может не потребоваться.
 
-Точные версии будущих зависимостей фиксируются в `Cargo.lock`/`package-lock.json` при их добавлении на соответствующем этапе. В Stage 1–5 ни одна из планируемых зависимостей в манифесты не добавлена.
+Точные версии будущих зависимостей фиксируются в `Cargo.lock`/`package-lock.json` при их добавлении на соответствующем этапе. В Stage 1–6 из планируемых добавлены только `ignore` и `regex`; остальные зависимости Stage 7–15 в манифесты не добавлены.
 
 ## 4. Границы
 

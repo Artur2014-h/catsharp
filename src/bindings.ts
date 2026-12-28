@@ -43,6 +43,10 @@ export const commands = {
 	draftCheckpoint: (draftId: string, generation: number, text: string, options?: InvokeOptions) => __TAURI_INVOKE<DraftInfo>("draft_checkpoint", { draftId, generation, text }, options),
 	draftRead: (draftId: string, options?: InvokeOptions) => __TAURI_INVOKE<DraftRecovery_Serialize>("draft_read", { draftId }, options),
 	draftDelete: (draftId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("draft_delete", { draftId }, options),
+	/** Starts a background workspace search and streams events over the channel. */
+	searchProject: (req: SearchRequest, onEvent: Channel<SearchEvent_Serialize>, options?: InvokeOptions) => __TAURI_INVOKE<string>("search_project", { req, onEvent }, options),
+	/** Cancels one specific active search identified by its UUID wrapper. */
+	searchCancel: (searchId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("search_cancel", { searchId }, options),
 	/**
 	 * Frontend acknowledges `app:close-requested` after flushing its state.
 	 * 
@@ -271,7 +275,7 @@ export type EditorSettings = {
  *  TypeScript bindings. The catalogue grows together with the modules; the
  *  Stage 2 subset covers persistence, settings and window state.
  */
-export type ErrorCode = "INTERNAL" | "INVALID_ARGUMENT" | "DB_ERROR" | "DB_SCHEMA_UNSUPPORTED" | "DB_CORRUPT" | "SETTINGS_INVALID" | "SETTINGS_SCHEMA_UNSUPPORTED" | "SETTINGS_IO" | "NO_WORKSPACE" | "DIALOG_FAILED" | "FILE_IDENTITY_CHANGED" | "INVALID_PATH" | "INVALID_NAME" | "PATH_OUTSIDE_SCOPE" | "NOT_FOUND" | "ALREADY_EXISTS" | "IS_DIRECTORY" | "NOT_A_DIRECTORY" | "REPARSE_POINT_UNSUPPORTED" | "FILE_TOO_LARGE" | "BINARY_FILE" | "UNSUPPORTED_ENCODING" | "DOCUMENT_CHANGED_ON_DISK" | "DOCUMENT_LOCKED" | "ACCESS_DENIED" | "FS_IO" | "TRASH_FAILED" | "CROSS_VOLUME_UNSUPPORTED" | "DOCUMENT_NOT_FOUND" | "GRANT_NOT_FOUND" | "GRANT_CONSUMED" | "DOCUMENT_IO" | "FORMATTER_NOT_FOUND" | "FORMATTER_FAILED" | "FORMATTER_TIMEOUT" | "FORMATTER_CANCELLED" | "FORMATTER_OUTPUT_TOO_LARGE" | "FORMATTER_OUTPUT_INVALID" | "PROCESS_SPAWN_FAILED" | "PROCESS_OUTPUT_LIMIT" | "PROCESS_TIMEOUT" | "PROCESS_CANCELLED" | "SESSION_INVALID" | "SESSION_IO" | "DRAFT_NOT_FOUND" | "DRAFT_GENERATION_STALE" | "DRAFT_SEQUENCE_GAP" | "DRAFT_CORRUPT" | "DRAFT_IO";
+export type ErrorCode = "INTERNAL" | "INVALID_ARGUMENT" | "DB_ERROR" | "DB_SCHEMA_UNSUPPORTED" | "DB_CORRUPT" | "SETTINGS_INVALID" | "SETTINGS_SCHEMA_UNSUPPORTED" | "SETTINGS_IO" | "NO_WORKSPACE" | "DIALOG_FAILED" | "FILE_IDENTITY_CHANGED" | "INVALID_PATH" | "INVALID_NAME" | "PATH_OUTSIDE_SCOPE" | "NOT_FOUND" | "ALREADY_EXISTS" | "IS_DIRECTORY" | "NOT_A_DIRECTORY" | "REPARSE_POINT_UNSUPPORTED" | "FILE_TOO_LARGE" | "BINARY_FILE" | "UNSUPPORTED_ENCODING" | "DOCUMENT_CHANGED_ON_DISK" | "DOCUMENT_LOCKED" | "ACCESS_DENIED" | "FS_IO" | "TRASH_FAILED" | "CROSS_VOLUME_UNSUPPORTED" | "DOCUMENT_NOT_FOUND" | "GRANT_NOT_FOUND" | "GRANT_CONSUMED" | "DOCUMENT_IO" | "FORMATTER_NOT_FOUND" | "FORMATTER_FAILED" | "FORMATTER_TIMEOUT" | "FORMATTER_CANCELLED" | "FORMATTER_OUTPUT_TOO_LARGE" | "FORMATTER_OUTPUT_INVALID" | "PROCESS_SPAWN_FAILED" | "PROCESS_OUTPUT_LIMIT" | "PROCESS_TIMEOUT" | "PROCESS_CANCELLED" | "SESSION_INVALID" | "SESSION_IO" | "DRAFT_NOT_FOUND" | "DRAFT_GENERATION_STALE" | "DRAFT_SEQUENCE_GAP" | "DRAFT_CORRUPT" | "DRAFT_IO" | "SEARCH_INVALID_REGEX" | "SEARCH_NOT_FOUND" | "SEARCH_IO";
 
 /**  Who is responsible for the failure and how the UI should present it. */
 export type ErrorKind = 
@@ -493,6 +497,50 @@ export type SavedDocument = {
 	eol: LineEnding,
 	stamp: FileStamp,
 	readOnly: boolean,
+};
+
+export type SearchDoneReason = "resultLimit" | "cancelled" | "io";
+
+export type SearchDoneStatus = "completed" | "cancelled" | "failed";
+
+/**  Events streamed through `Channel<SearchEvent>`. */
+export type SearchEvent = SearchEvent_Serialize | SearchEvent_Deserialize;
+
+/**  Events streamed through `Channel<SearchEvent>`. */
+export type SearchEvent_Deserialize = { type: "batch"; matches: SearchMatch[] } | { type: "done"; status: SearchDoneStatus; reason?: SearchDoneReason | null; totalMatches: number; filesScanned: number; skippedFiles: number; truncated: boolean; elapsedMs: number } | { type: "error"; error: AppError };
+
+/**  Events streamed through `Channel<SearchEvent>`. */
+export type SearchEvent_Serialize = { type: "batch"; matches: SearchMatch[] } | { type: "done"; status: SearchDoneStatus; reason: SearchDoneReason | null; totalMatches: number; filesScanned: number; skippedFiles: number; truncated: boolean; elapsedMs: number } | { type: "error"; error: AppError };
+
+/**  A line containing one or more matches. */
+export type SearchMatch = {
+	/**  Workspace-relative path using `/` separators. */
+	relativePath: string,
+	/**  One-based line number. */
+	lineNumber: number,
+	/**  Line text without the line terminator. */
+	lineText: string,
+	/**  All matches on this line, each as a UTF-16 range. */
+	matchRanges: SearchRange[],
+};
+
+/**
+ *  One match range inside `SearchMatch::line_text`.
+ * 
+ *  Offsets are UTF-16 code units, zero-based relative to `line_text`, and the
+ *  range is half-open: `[start, end)`.
+ */
+export type SearchRange = {
+	start: number,
+	end: number,
+};
+
+export type SearchRequest = {
+	query: string,
+	regex: boolean,
+	caseSensitive: boolean,
+	/**  Optional extension filter, e.g. `["rs", "md"]`; empty means all files. */
+	extensions: string[],
 };
 
 export type SessionSnapshot = SessionSnapshot_Serialize | SessionSnapshot_Deserialize;

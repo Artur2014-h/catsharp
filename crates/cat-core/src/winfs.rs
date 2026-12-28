@@ -391,7 +391,7 @@ pub fn resolve_parent(
     Ok((parent, leaf))
 }
 
-fn duplicate_handle(dir: &OwnedHandle) -> Result<OwnedHandle, AppError> {
+pub(crate) fn duplicate_handle(dir: &OwnedHandle) -> Result<OwnedHandle, AppError> {
     use windows::Win32::Foundation::DuplicateHandle;
     use windows::Win32::System::Threading::GetCurrentProcess;
     let mut target = HANDLE::default();
@@ -626,6 +626,37 @@ pub fn read_text(root: &OwnedHandle, rel: &RelPath) -> Result<ReadText, AppError
     }
     let (parent, leaf) = resolve_parent(root, rel)?;
     read_text_at(&parent, &leaf)
+}
+
+/// Reads and decodes a text file for project search without computing its
+/// hash. Files larger than `max_bytes` are rejected before reading; reparse
+/// points and directories are rejected by the handle-relative open path.
+pub fn read_text_limited(
+    root: &OwnedHandle,
+    rel: &RelPath,
+    max_bytes: u64,
+) -> Result<String, AppError> {
+    if rel.is_root() {
+        return Err(AppError::user(ErrorCode::InvalidPath)
+            .with_param("reason", "workspace root is a directory"));
+    }
+    let (parent, leaf) = resolve_parent(root, rel)?;
+    let handle = open_file_for_read(&parent, &leaf)?;
+    let info = handle_info(&handle, "read search text metadata")?;
+    if info.is_dir() {
+        return Err(AppError::user(ErrorCode::IsDirectory));
+    }
+    if info.is_reparse() {
+        return Err(AppError::user(ErrorCode::ReparsePointUnsupported));
+    }
+    if info.size > max_bytes {
+        return Err(
+            AppError::user(ErrorCode::FileTooLarge).with_param("limit", max_bytes.to_string())
+        );
+    }
+    let bytes = read_handle_bytes(&handle, max_bytes)?;
+    let (text, _, _) = decode_text(&bytes)?;
+    Ok(text)
 }
 
 /// Reads a small binary asset relative to a base directory (used by `cat-asset`).

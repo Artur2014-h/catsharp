@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 
+import type { SearchRange } from "../../bindings";
 import { IconButton } from "../../components/IconButton";
 import { CloseIcon } from "../../components/icons";
 import { useI18n } from "../../i18n";
@@ -53,6 +54,7 @@ export type EditorWorkspaceHandle = {
   undo: () => boolean;
   redo: () => boolean;
   format: () => Promise<boolean>;
+  revealSearchMatch: (docId: string, lineNumber: number, range?: SearchRange) => boolean;
 };
 
 type TabBarProps = {
@@ -624,6 +626,27 @@ export const EditorWorkspace = forwardRef<EditorWorkspaceHandle>(function Editor
   const pool = poolRef.current;
   const [findOpen, setFindOpen] = useState(false);
   const [findSignal, setFindSignal] = useState(0);
+  const pendingRevealRef = useRef<{
+    docId: string;
+    lineNumber: number;
+    range: SearchRange | undefined;
+  } | null>(null);
+
+  const tryRevealPending = useCallback((): boolean => {
+    const pending = pendingRevealRef.current;
+    if (!pending) return false;
+    const tab = Object.values(documents.layout.tabs).find(
+      (item) => item.docId === pending.docId,
+    );
+    if (!tab) return false;
+    const revealed = pool.revealRange(tab.id, pending.lineNumber, pending.range);
+    if (revealed) pendingRevealRef.current = null;
+    return revealed;
+  }, [documents.layout.tabs, pool]);
+
+  useEffect(() => {
+    if (pendingRevealRef.current) tryRevealPending();
+  }, [tryRevealPending, documents.documentStates]);
 
   useEffect(
     () => () => {
@@ -678,8 +701,12 @@ export const EditorWorkspace = forwardRef<EditorWorkspaceHandle>(function Editor
         if (!applied) documents.setTextForDocument(result.docId, result.text);
         return true;
       },
+      revealSearchMatch: (docId, lineNumber, range) => {
+        pendingRevealRef.current = { docId, lineNumber, range };
+        return tryRevealPending();
+      },
     }),
-    [activeTabId, documents, pool],
+    [activeTabId, documents, pool, tryRevealPending],
   );
 
   const paneIds = listPaneIds(documents.layout.tree);

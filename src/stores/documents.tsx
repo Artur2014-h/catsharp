@@ -208,7 +208,7 @@ export type DocumentsContextValue = {
   setTabLanguage: (tabId: string, languageOverride: LanguageId | null) => void;
   formatActive: () => Promise<FormatApplyResult | null>;
   // Document commands (File menu / Explorer).
-  openWorkspaceFile: (relPath: string) => Promise<void>;
+  openWorkspaceFile: (relPath: string) => Promise<string | null>;
   openExternalFile: () => Promise<void>;
   newUntitled: () => Promise<void>;
   save: () => Promise<void>;
@@ -790,8 +790,8 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const openWorkspaceFile = useCallback(
-    async (relPath: string) => {
-      if (busyRef.current) return;
+    async (relPath: string): Promise<string | null> => {
+      if (busyRef.current) return null;
       // Single click on an already-open workspace file activates its existing
       // pane/tab and buffer (including unsaved edits) without touching backend.
       const wantedKey = pathKey(relPath);
@@ -802,17 +802,19 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       );
       if (existing) {
         activateDocument(existing.document.docId);
-        return;
+        return existing.document.docId;
       }
-      if (!begin()) return;
+      if (!begin()) return null;
       try {
         const stat = await fileService.statWorkspace(relPath);
         const name = relPath.split("/").pop() ?? relPath;
-        if (!(await ensureOpenable(name, stat))) return;
+        if (!(await ensureOpenable(name, stat))) return null;
         const loaded = await fileService.openWorkspaceDocument(relPath);
         adoptLoadedDocument(loaded);
+        return loaded.docId;
       } catch (error) {
         reportError(error);
+        return null;
       } finally {
         end();
       }

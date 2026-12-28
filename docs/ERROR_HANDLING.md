@@ -2,7 +2,7 @@
 
 ## 1. Единый формат
 
-Все слои используют один тип `AppError` (`crates/cat-core/src/error.rs`); Tauri-команды возвращают `Result<T, AppError>`; в будущих потоковых контрактах (Planned — Stage 6+) каналы передают `AppError` в полях ошибок; frontend нормализует любые исключения в тот же вид.
+Все слои используют один тип `AppError` (`crates/cat-core/src/error.rs`); Tauri-команды возвращают `Result<T, AppError>`; в потоковом контракте Stage 6 (`SearchEvent::Error { error }`) и будущих потоковых контрактах каналы передают `AppError` в полях ошибок; frontend нормализует любые исключения в тот же вид.
 
 ```ts
 type AppError = {
@@ -17,13 +17,13 @@ type AppError = {
 - `params` не содержат содержимое документов/черновиков, ввод терминала, stderr целиком, токены. Допустимы имена, номера, размеры, отображаемые пути, названия инструментов. Renderer не показывает `params` без шаблона.
 - В `AppError` **не** сериализуются `source`/stderr/`Backtrace`; они пишутся в лог при создании ошибки (с контекстом операции).
 - Frontend: `errors.<CODE>` в `ru.ts` и `en.ts`; фактически используются два каталога `enErrors`/`ruErrors` типа `Record<ErrorCode, string>` (`src/i18n/en.ts:243`, `ru.ts:242`), что заставляет компилятор проверять полноту. Неизвестный код (например, из несовместимой сборки) → `errors.unknown` + код.
-- **Фактически в Stage 1–5:** UI-операции показывают toast/модальное окно по коду или локализованное предупреждение; `ErrorBoundary`, `window.onerror`, `unhandledrejection` и `log_frontend` **не реализованы** и запланированы на Stage 12 вместе с логированием. Сообщения некоторых системных ошибок в i18n отсылают пользователя к журналу (`errors.detailsInLog`, `settings.error.logHint`), хотя файловый журнал появится только в Stage 12.
+- **Фактически в Stage 1–6:** UI-операции показывают toast/модальное окно по коду или локализованное предупреждение (включая модальное окно поиска по проекту); `ErrorBoundary`, `window.onerror`, `unhandledrejection` и `log_frontend` **не реализованы** и запланированы на Stage 12 вместе с логированием. Сообщения некоторых системных ошибок в i18n отсылают пользователя к журналу (`errors.detailsInLog`, `settings.error.logHint`), хотя файловый журнал появится только в Stage 12.
 
 ## 2. Каталог кодов
 
-Текущий union `ErrorCode` находится в `crates/cat-core/src/error.rs:14-64` и содержит 49 кодов Stage 1–5 (сгенерирован в `src/bindings.ts`). Коды будущих подсистем ниже перечислены как **Planned** и в текущий enum ещё не входят; при реализации соответствующего этапа они добавляются в `ErrorCode` и оба каталога RU/EN.
+Текущий union `ErrorCode` находится в `crates/cat-core/src/error.rs` и содержит 52 кода Stage 1–6 (сгенерирован в `src/bindings.ts`). Коды будущих подсистем ниже перечислены как **Planned** и в текущий enum ещё не входят; при реализации соответствующего этапа они добавляются в `ErrorCode` и оба каталога RU/EN.
 
-### 2.1. Реализованные коды (Stage 1–5)
+### 2.1. Реализованные коды (Stage 1–6)
 
 | Группа | `user` | `system` |
 |---|---|---|
@@ -32,6 +32,7 @@ type AppError = {
 | Documents | `DOCUMENT_NOT_FOUND`, `DOCUMENT_CHANGED_ON_DISK`, `DOCUMENT_LOCKED` | — (коды `DOCUMENT_IO`/`FILE_IDENTITY_CHANGED` учтены выше) |
 | Session/Drafts/DB | `SESSION_INVALID`, `DRAFT_NOT_FOUND`, `DRAFT_GENERATION_STALE`, `DRAFT_SEQUENCE_GAP`, `DRAFT_CORRUPT` | `SESSION_IO`, `DRAFT_IO`, `DB_ERROR`, `DB_SCHEMA_UNSUPPORTED`, `DB_CORRUPT` |
 | Settings | `SETTINGS_INVALID`, `SETTINGS_SCHEMA_UNSUPPORTED` | `SETTINGS_IO` |
+| Search (Stage 6) | `SEARCH_INVALID_REGEX`, `SEARCH_NOT_FOUND` | `SEARCH_IO` |
 | Formatters/Process | `FORMATTER_NOT_FOUND`, `FORMATTER_FAILED`, `FORMATTER_TIMEOUT`, `FORMATTER_CANCELLED`, `FORMATTER_OUTPUT_TOO_LARGE`, `FORMATTER_OUTPUT_INVALID` | `PROCESS_SPAWN_FAILED`, `PROCESS_OUTPUT_LIMIT`, `PROCESS_TIMEOUT`, `PROCESS_CANCELLED` |
 
 ### 2.2. Планируемые коды (не входят в текущий `ErrorCode`)
@@ -40,7 +41,6 @@ type AppError = {
 |---|---|---|---|
 | Общие/URL | `EXTERNAL_URL_NOT_ALLOWED` | `OPEN_URL_FAILED` | Stage 10/12 |
 | Settings/Backup | `BACKUP_INVALID`, `BACKUP_SCHEMA_UNSUPPORTED`, `RESTORE_PENDING` | `BACKUP_IO`, `RESTORE_IO` | Stage 12 |
-| Search | `SEARCH_INVALID_REGEX`, `SEARCH_NOT_FOUND` | `SEARCH_IO` | Stage 6 |
 | Git | `GIT_NOT_AVAILABLE`, `GIT_NOT_REPOSITORY`, `GIT_AUTH_REQUIRED`, `GIT_CONFLICT`, `GIT_NO_UPSTREAM`, `GIT_INVALID_PATH`, `GIT_INVALID_REF`, `GIT_TIMEOUT`, `GIT_CANCELLED` | `GIT_COMMAND_FAILED`, `GIT_IO` | Stage 8 |
 | Terminal | `TERMINAL_ALREADY_OPEN`, `TERMINAL_NOT_FOUND`, `INVALID_TERMINAL_SIZE`, `INVALID_WORKING_DIRECTORY` | `TERMINAL_SPAWN_FAILED`, `TERMINAL_IO` | Stage 7 |
 | Diff | `DIFF_BINARY_UNSUPPORTED`, `DIFF_TOO_LARGE`, `DIFF_SOURCE_NOT_FOUND` | — | Stage 9 |
@@ -64,7 +64,7 @@ type AppError = {
 
 ## 4. Логирование (Planned — Stage 12)
 
-**В Stage 1–5 не реализовано:** в коде есть зависимость `tracing` и вызовы `tracing::warn/error`, но нет subscriber/файлового appender, файла `logs/cat.log`, команд `log_frontend`/`open_log_file`, panic hook и `ErrorBoundary`. Ниже — проектная спецификация Stage 12.
+**В Stage 1–6 не реализовано:** в коде есть зависимость `tracing` и вызовы `tracing::warn/error`, но нет subscriber/файлового appender, файла `logs/cat.log`, команд `log_frontend`/`open_log_file`, panic hook и `ErrorBoundary`. Ниже — проектная спецификация Stage 12.
 
 - `tracing` + файл `logs/cat.log` в app local data; **append**, без ротации, без настройки уровня (Q-32). Уровни: `info` — запуск/версия/открытие workspace/Git-операции/восстановление; `warn`; `error` — ошибки с source chain. Debug-сборка дополнительно пишет в stderr.
 - Никогда не логируются: содержимое документов, черновики, ввод/вывод терминала, буферы, сообщения commit, содержимое settings сверх имён полей, credentials/URL с токенами. Для Git пишутся подкоманда, код возврата и редактированный stderr (без credentials; URL-параметры и userinfo маскируются).
@@ -74,7 +74,7 @@ type AppError = {
 
 ## 5. Диагностика (`run_diagnostics`) — Planned — Stage 12
 
-Команда `run_diagnostics` в Stage 1–5 отсутствует. Проектная спецификация:
+Команда `run_diagnostics` в Stage 1–6 отсутствует. Проектная спецификация:
 
 Структурированный отчёт, только чтение, без отправки:
 
@@ -89,7 +89,7 @@ type AppError = {
 
 ## 6. Обновления (`check_update`) — Planned — Stage 12
 
-В Stage 1–5 команды `check_update`/`open_external_url` и проверка обновлений в UI отсутствуют. Проектная спецификация:
+В Stage 1–6 команды `check_update`/`open_external_url` и проверка обновлений в UI отсутствуют. Проектная спецификация:
 
 - `UPDATE_MANIFEST_URL` задан compile-time; пусто → `UpdateCheck::NotConfigured` (не ошибка).
 - HTTPS-only, таймаут 10 с, ответ ≤ 64 КиБ, только ожидаемые поля; ошибки сети/TLS → `UPDATE_CHECK_FAILED` (не блокируют запуск); невалидный JSON/версия → `UPDATE_INVALID_RESPONSE`.
@@ -100,8 +100,8 @@ type AppError = {
 
 Автоматические повторы операций, автоматический rollback пользовательских файлов/Git-операций, автоматическое восстановление БД из backup, crash-report, настраиваемая детализация логов и ротация не реализуются (Q-32/Q-38/Q-42). Атомарность отдельной записи и транзакции SQLite — не «rollback-инфраструктура», а базовое свойство корректной записи.
 
-## 8. Фактическое состояние Stage 1–5
+## 8. Фактическое состояние Stage 1–6
 
-- `AppError { code, kind, params }`, 49 кодов `ErrorCode`, локализованные каталоги `enErrors`/`ruErrors` и маппинг в UI работают.
+- `AppError { code, kind, params }`, 52 кода `ErrorCode` (включая `SEARCH_*` Stage 6), локализованные каталоги `enErrors`/`ruErrors` и маппинг в UI работают.
 - Технические детали ошибок пишутся вызовами `tracing::*`, но файловый журнал/subscriber не настроены (Planned — Stage 12); `log_frontend`, `run_diagnostics`, `check_update` и `ErrorBoundary` отсутствуют.
 - При ошибке открытия `app.db` `AppState::initialize` переходит на in-memory БД (см. `DATABASE.md` §2.2), а не завершает запуск с сообщением.
