@@ -74,7 +74,6 @@ const catTheme = EditorView.theme({
     backgroundColor: "var(--color-bg-surface)",
     color: "var(--color-text)",
     border: "1px solid var(--color-border-strong)",
-    borderRadius: "var(--radius-sm)",
     boxShadow: "var(--shadow-menu)",
   },
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": {

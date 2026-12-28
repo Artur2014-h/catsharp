@@ -9,7 +9,6 @@
   overflow-y: auto;
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
   box-shadow: var(--shadow-menu);
 }
 
@@ -25,7 +24,6 @@
   text-align: left;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-sm);
 }
 
 .menu__item:hover:not(:disabled) {
@@ -86,7 +84,6 @@
   font-size: var(--font-size-md);
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
 }
 
 .button:hover:not(:disabled) {
@@ -115,7 +112,8 @@
 }
 
 .button--primary:active:not(:disabled) {
-  background: var(--color-accent-hover);
+  background: var(--color-accent-active);
+  border-color: var(--color-accent-active);
 }
 
 .button--compact {
@@ -154,7 +152,6 @@
   font: inherit;
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
 }
 
 .file-dialog__input:focus-visible {
@@ -183,7 +180,6 @@
   color: var(--color-text-secondary);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
 }
 
 .icon-button:hover:not(:disabled) {
@@ -241,7 +237,6 @@
   color: var(--color-text);
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
   box-shadow: var(--shadow-modal);
 }
 
@@ -300,7 +295,6 @@
   font: inherit;
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
 }
 
 .find-replace__input:focus-visible {
@@ -391,7 +385,6 @@
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
   border-left: 3px solid var(--color-info);
-  border-radius: var(--radius-md);
   box-shadow: var(--shadow-toast);
   pointer-events: auto;
 }
@@ -433,7 +426,6 @@
   line-height: 1;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-sm);
 }
 
 .toast__close:hover {
@@ -454,7 +446,6 @@
   pointer-events: none;
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
   box-shadow: var(--shadow-menu);
 }
 
@@ -468,10 +459,20 @@
 }
 
 /* Settings modal */
+.settings-modal {
+  width: min(760px, 100%);
+}
+
 .settings-dialog {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  min-width: 0;
+}
+
+.settings-dialog__toolbar {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .settings-dialog__transfer {
@@ -479,19 +480,69 @@
   gap: var(--space-2);
 }
 
+.settings-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--color-border);
+  scrollbar-width: thin;
+}
+
+.settings-tab {
+  flex: 0 0 auto;
+  min-height: var(--control-height-lg);
+  padding: 0 var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+}
+
+.settings-tab:hover {
+  color: var(--color-text);
+  background: var(--color-bg-hover);
+}
+
+.settings-tab--active {
+  color: var(--color-accent);
+  font-weight: var(--font-weight-semibold);
+  background: var(--color-bg-subtle);
+  border-bottom-color: var(--color-accent);
+}
+
+.settings-tab:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.settings-panel {
+  min-height: 180px;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+}
+
+.settings-panel:focus {
+  outline: none;
+}
+
 .settings-group {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   margin: 0;
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  padding: 0;
+  border: 0;
 }
 
 .settings-group legend {
-  padding: 0 var(--space-1);
-  color: var(--color-text-secondary);
+  padding: 0 0 var(--space-1);
+  color: var(--color-accent);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
 }
@@ -520,7 +571,6 @@
   font: inherit;
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
 }
 
 .settings-checks {

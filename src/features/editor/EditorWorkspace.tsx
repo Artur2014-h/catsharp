@@ -59,11 +59,10 @@ type TabBarProps = {
   pane: PaneState;
   tabs: EditorTab[];
   activeTabId: string | null;
-  vertical: boolean;
   documentStates: Record<string, DocumentViewState>;
 };
 
-function TabBar({ pane, tabs, activeTabId, vertical, documentStates }: TabBarProps) {
+function TabBar({ pane, tabs, activeTabId, documentStates }: TabBarProps) {
   const documents = useDocuments();
   const { t } = useI18n();
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -86,12 +85,10 @@ function TabBar({ pane, tabs, activeTabId, vertical, documentStates }: TabBarPro
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const previousKey = vertical ? "ArrowUp" : "ArrowLeft";
-    const nextKey = vertical ? "ArrowDown" : "ArrowRight";
-    if (event.key === previousKey) {
+    if (event.key === "ArrowLeft") {
       event.preventDefault();
       focusTab((index - 1 + tabs.length) % tabs.length);
-    } else if (event.key === nextKey) {
+    } else if (event.key === "ArrowRight") {
       event.preventDefault();
       focusTab((index + 1) % tabs.length);
     } else if (event.key === "Home") {
@@ -121,10 +118,10 @@ function TabBar({ pane, tabs, activeTabId, vertical, documentStates }: TabBarPro
 
   return (
     <div
-      className={`tab-bar${vertical ? " tab-bar--vertical" : ""}`}
+      className="tab-bar"
       role="tablist"
       aria-label={t("tabs.aria")}
-      aria-orientation={vertical ? "vertical" : "horizontal"}
+      aria-orientation="horizontal"
       onDragOver={(event) => {
         if (draggedTabRef.current) {
           event.preventDefault();
@@ -302,7 +299,6 @@ type PaneViewProps = {
   layout: EditorLayoutState;
   documentStates: Record<string, DocumentViewState>;
   pool: EditorViewPool;
-  verticalTabs: boolean;
 };
 
 function PaneView({
@@ -312,7 +308,6 @@ function PaneView({
   layout,
   documentStates,
   pool,
-  verticalTabs,
 }: PaneViewProps) {
   const documents = useDocuments();
   const { t } = useI18n();
@@ -336,9 +331,7 @@ function PaneView({
 
   return (
     <section
-      className={`editor-pane${isActivePane ? " editor-pane--active" : ""}${
-        verticalTabs && tabs.length > 0 ? " editor-pane--vertical-tabs" : ""
-      }`}
+      className={`editor-pane${isActivePane ? " editor-pane--active" : ""}`}
       data-pane-id={paneId}
       data-active-pane={isActivePane ? "true" : "false"}
       aria-label={t("editor.pane.aria", { index: paneIndex })}
@@ -354,7 +347,6 @@ function PaneView({
           pane={pane}
           tabs={tabs}
           activeTabId={pane.activeTabId}
-          vertical={verticalTabs}
           documentStates={documentStates}
         />
       ) : null}
@@ -435,6 +427,16 @@ function PaneView({
             <PaneEditor key={activeTab.id} tab={activeTab} state={activeState} pool={pool} />
           ) : (
             <div className="editor-empty">
+              {activeTab && !activeState ? (
+                <IconButton
+                  className="editor-empty__close"
+                  label={t("editor.closeEmptyTab")}
+                  icon={<CloseIcon />}
+                  onClick={() => {
+                    void documents.closeTab(paneId, activeTab.id);
+                  }}
+                />
+              ) : null}
               <h3 className="editor-empty__title">{t("editor.placeholder.title")}</h3>
               <p>{t("editor.placeholder.hint")}</p>
             </div>
@@ -617,7 +619,6 @@ export const EditorWorkspace = forwardRef<EditorWorkspaceHandle>(function Editor
   ref,
 ) {
   const documents = useDocuments();
-  const { settings } = useSettings();
   const poolRef = useRef<EditorViewPool | null>(null);
   if (!poolRef.current) poolRef.current = new EditorViewPool();
   const pool = poolRef.current;
@@ -695,7 +696,6 @@ export const EditorWorkspace = forwardRef<EditorWorkspaceHandle>(function Editor
           layout={documents.layout}
           documentStates={documents.documentStates}
           pool={pool}
-          verticalTabs={settings.tabs.vertical}
         />
       );
     }

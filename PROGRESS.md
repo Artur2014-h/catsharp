@@ -2,7 +2,7 @@
 
 Обновлено: 2026-12-28
 Текущая рабочая директория: `C:\Users\arthu\Desktop\catsharp`
-Текущая версия: **v0.5.1** (semver в метаданных: `0.5.1`; Pre-release `v0.{stage}.{hotfix}`, Stage 5 завершён, hotfix `1`)
+Текущая версия: **v0.5.2** (semver в метаданных: `0.5.2`; Pre-release `v0.{stage}.{hotfix}`, Stage 5 завершён, hotfix `2`)
 
 ## Текущий этап Roadmap
 
@@ -16,6 +16,7 @@
 **Hotfix v0.4.1 «Закрытие пустых вкладок» — ЗАВЕРШЁН (6/6 задач, 100% hotfix).**
 **Этап 5 «Настройки и сессии» — ЗАВЕРШЁН (14/14 задач, 100% этапа).**
 **Hotfix v0.5.1 «UI/Editor usability: пустые вкладки, Проводник, поиск, split panes» — ЗАВЕРШЁН (4/4 направлений, 100% hotfix).**
+**Hotfix v0.5.2 «Интерфейс, вкладки и настройки» — ЗАВЕРШЁН (5/5 направлений, 100% hotfix).**
 
 Общий прогресс Roadmap: **5/15 этапов завершено (33,3%)** — считается по полностью завершённым и проверенным этапам.
 Следующий этап — **Этап 6 «Поиск»**; не начат (Stage 5 остановлен перед Stage 6 по инструкции).
@@ -41,6 +42,40 @@
 - Проверки версионирования v0.4.1: см. таблицу «Проверки hotfix v0.4.1» ниже. Stage 5 не начат.
 - Stage 5 (2026-12-28): **`v0.5.0`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура/ожидания версии и 4 новых интеграционных теста), `src/bindings.ts` (через `npm run bindings`), Rust-модули `crates/cat-core/src/{config,error,db,settings,session,files,lib}.rs` и `src-tauri/src/{state,lib,commands/{mod,settings,session,files}}.rs`, `build.rs`, `capabilities/main.json`, frontend `src/{App.tsx,stores/{documents,settings}.tsx,services/{settings,session}.ts,components/{AppShell,MenuBar,SidePanel}.tsx,features/files/FileTree.tsx,features/session/{draftJournal,sessionLayout}.ts,features/settings/SettingsModal.tsx,i18n/{en,ru}.ts,styles/components.css}`, тесты `src/features/session/{draftJournal,sessionLayout}.test.ts`, документация `docs/{ROADMAP,DATABASE,CONFIGURATION,IPC_CONTRACTS,ARCHITECTURE,MODULES,TESTING,SECURITY,Q_COMPLIANCE,RISK_REGISTER,ERROR_HANDLING,PROJECT_STRUCTURE,DEVELOPER_GUIDE,BUILD_AND_RELEASE}.md`, `README.md`, `PROGRESS.md`. Stage 6 не начат.
 - Hotfix v0.5.1 (2026-12-28): **`v0.5.1`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура/ожидания версии и новые интеграционные тесты), `src/bindings.ts` (через `npm run bindings`), Rust `crates/cat-core/src/session.rs` (`LayoutNode::Split.ratio`, default 0.5, валидация), frontend `src/stores/documents.tsx`, `src/components/{AppShell,MenuBar,Modal}.tsx`, `src/features/editor/{layout,EditorWorkspace,EditorViewPool,editorExtensions}.ts(x)`, новые `src/features/editor/{search,FindReplaceModal,splitSizing}.ts(x)`, `src/features/session/sessionLayout.ts`, `src/features/files/{FileTree.tsx,explorerToolbarLayout.ts}`, `src/i18n/{en,ru}.ts`, `src/styles/{layout,components}.css`, тесты `src/features/editor/{layout,search,splitSizing,EditorViewPool}.test.ts`, `src/features/session/sessionLayout.test.ts`, `src/features/files/{FileTree.test.tsx,explorerToolbarLayout.test.ts}`, документация `README.md`, `PROGRESS.md`, `docs/{ROADMAP,MODULES,ARCHITECTURE,BUILD_AND_RELEASE,DATABASE,IPC_CONTRACTS,TESTING}.md`. Stage 6 не начат, SQLite-схема не менялась.
+- Hotfix v0.5.2 (2026-12-28): **`v0.5.2`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура версии и тесты v0.5.2), `src/components/{AppShell,MenuBar,Modal}.tsx`, `src/features/editor/EditorWorkspace.tsx`, `src/features/settings/SettingsModal.tsx`, `src/stores/settings.tsx`, `src/i18n/{en,ru}.ts`, `src/styles/{tokens,base,components,layout}.css`, `src/features/editor/editorExtensions.ts`, новый тест `src/styles/styleTokens.test.ts`, документация `README.md`, `PROGRESS.md`, `docs/{ROADMAP,MODULES,ARCHITECTURE,CONFIGURATION,TESTING,Q_COMPLIANCE,PROJECT_STRUCTURE,BUILD_AND_RELEASE}.md`. Rust-схема и SQLite-схема не менялись; `tabs.vertical` сохранён как legacy-поле для совместимости `settings.json` и игнорируется UI. Stage 6 не начат.
+
+---
+
+## Hotfix v0.5.2 — Интерфейс, вкладки и настройки (ЗАВЕРШЁН 2026-12-28)
+
+### Выполненные направления (5/5)
+
+- [x] **Кнопка закрытия пустой вкладки в области редактора:** в `PaneView` (`EditorWorkspace.tsx`) при активной вкладке без документа/live-состояния (`activeTab && !activeState`) в верхнем правом углу `.editor-empty` показывается `IconButton` с `CloseIcon`, localized `editor.closeEmptyTab`, tooltip/aria; используется существующий `documents.closeTab(paneId, activeTab.id)` без дублирования обработчиков. Для редакторов с открытыми документами и при отсутствии вкладок кнопка не отображается. Покрыто тестами: одиночная пустая вкладка + tooltip + исчезновение после закрытия; отсутствие кнопки у Untitled/документа; три пустые вкладки в вложенном Split (row + column) — закрытие именно выбранной вкладки, сворачивание области, сохранность остальных, без `closeDocument`.
+- [x] **Горизонтальное окно настроек:** `SettingsModal` переработан на горизонтальную панель разделов (`role="tablist"`, `role="tab"`, `role="tabpanel"`) с разделами Language, Appearance, Editor, Session & Recovery, Terminal, Git; активный раздел подсвечен синим, hover/disabled/focus согласованы, панель прокручивается по горизонтали на узких окнах (`overflow-x: auto`, `white-space: nowrap`), модалка расширена до `min(760px, 100%)`; добавлена клавиатурная навигация стрелками/Home/End и сохранение черновика настроек при переключении разделов. Все существующие параметры сохранены без дублирования; импорт/экспорт остались в окне настроек.
+- [x] **Единый синий визуальный стиль без скруглений:** `tokens.css` централизованно обновлён — light/dark/system-blue палитра с `--color-accent` (основной синий), `--color-accent-hover` (светлее), `--color-accent-active` (темнее), blue-tinted hover/active/selected/border/фоны и нейтральные оттенки; удалены все `border-radius` из `base.css`, `layout.css`, `components.css` и `borderRadius` из CodeMirror-темы `editorExtensions.ts`, удалены `--radius-*` токены. Кнопки, меню, вкладки, Проводник, модалки, настройки, tooltip, toast, split-resizers используют прямые углы и общие токены; hover/focus/active/disabled проверены стилевым тестом.
+- [x] **Удаление вертикальных вкладок:** удалены `vertical`-режим из `TabBar`/`PaneView` (`EditorWorkspace.tsx` всегда горизонтальный: `aria-orientation="horizontal"`, стрелки Left/Right), пункт и пропсы `Vertical Tabs` из `MenuBar`/`AppShell`, `setTabsVertical`/`applyTabs` из `SettingsModal`/`settings.tsx`, checkbox `settings.tabsVertical`, CSS `.tab-bar--vertical`/`.editor-pane--vertical-tabs`, i18n-ключи `menu.view.verticalTabs`/`settings.tabsVertical`. Legacy-поле `tabs.vertical` в `settings.json` сохранено для совместимости и игнорируется (приложение всегда открывает горизонтальные вкладки, включая восстановленные сессии). Drag-and-drop, закрытие вкладок и Split panes не затронуты.
+- [x] **Перенос темы и языка в настройки:** удалены пункты/группы Theme и Language из View menu (`MenuBar`/`AppShell` больше не принимают `theme/language` и обработчики); управление перенесено в разделы Appearance и Language окна настроек. Все варианты (`system/light/dark`, `system/ru/en`) сохранены, выбор сохраняется в `settings.json` через существующий `updateSettings`; после Save тема/язык применяются сразу (оптимистичное обновление state + `useResolvedTheme`/i18n) и переживают перезапуск. RU/EN переводы обновлены; дублирования в меню нет.
+
+### Проверки hotfix v0.5.2
+
+| Проверка | Результат |
+|---|---|
+| `npm run typecheck` | OK (после всех изменений) |
+| `npx vitest run src/App.test.tsx src/styles/styleTokens.test.ts --pool=forks --maxWorkers=1` | OK: **58/58** (App: 55, styleTokens: 3) — включает тесты v0.5.2: горизонтальные разделы настроек и клавиатура, сохранение темы/языка, отсутствие Theme/Language/Vertical Tabs в View, legacy `tabs.vertical=true` + горизонтальные вкладки после восстановления сессии, новая кнопка закрытия в редакторе (одиночная, без документа, вложенные Split), отсутствие `border-radius`, blue-токены, settings tabs/overflow |
+| `npx vitest run src/i18n/i18n.test.ts src/components/Modal.test.tsx --pool=forks --maxWorkers=1` | OK: **10/10** (RU/EN паритет ключей/плейсхолдеров; Modal с новым `panelClassName`) |
+| `npm run build` | OK (`tsc -b` + Vite; только штатные предупреждения chunk >500 kB и dynamic import CM) |
+| `npm run check:versions` | OK: `versions match: 0.5.2` |
+| Rust-код | Не изменялся в v0.5.2 (только версия в `Cargo.toml`/`Cargo.lock`); результаты v0.5.1 (`cargo test -p cat-core` 74/74, `cargo fmt --check`) остаются применимыми, повторная тяжёлая сборка `cat-desktop` в этом прогоне не выполнялась. |
+
+### Ограничения hotfix v0.5.2
+
+- Вертикальные вкладки удалены из UI/кода; legacy-поле `tabs.vertical` в существующих `settings.json` принимается парсером и игнорируется, чтобы не ломать сохранённые настройки (SQLite-схема и схема `settings.json` v1 не менялись).
+- Тема/язык применяются после нажатия Save в окне настроек (с немедленным обновлением состояния до завершения записи в файл), а не при простом переключении select до сохранения.
+- Полный Rust workspace/clippy/tauri build и runtime smoke не перезапускались в этом hotfix-прогоне; их следует повторить перед релизом.
+
+### Следующий шаг
+
+Повторить полные проверки (`npm run test`, `npm run check:bindings`, `cargo test --workspace`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `npx tauri build --debug --no-bundle`, runtime smoke) на машине с достаточным CPU; затем по отдельному разрешению — коммит v0.5.2. Stage 6 не начинать.
 
 ---
 

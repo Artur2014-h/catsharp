@@ -61,7 +61,6 @@ p {
   color: var(--color-text);
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
 }
 
 .stage1-probe-head {
@@ -81,7 +80,6 @@ p {
   color: var(--color-text);
   background: var(--color-bg-subtle);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
 }
 
 .stage1-probe button:hover:not(:disabled) {

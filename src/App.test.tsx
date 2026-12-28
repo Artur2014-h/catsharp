@@ -106,7 +106,7 @@ vi.mock("./services/files", () => ({
 
 const appInfoFixture: AppInfo = {
   name: "cat#",
-  version: "0.5.1",
+  version: "0.5.2",
   identifier: "com.catsharp.desktop",
   settingsSchemaVersion: 1,
   dbSchemaVersion: 2,
@@ -280,6 +280,17 @@ function clickViewToggle(name: string) {
   fireEvent.click(screen.getByRole("menuitemcheckbox", { name }));
 }
 
+async function switchLanguageViaSettings(language: "ru" | "en") {
+  clickFileAction("Settings…");
+  const dialog = await screen.findByRole("dialog", { name: "Settings" });
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Language" }));
+  fireEvent.change(within(dialog).getByRole("combobox", { name: "Language" }), {
+    target: { value: language },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(document.documentElement.lang).toBe(language));
+}
+
 function clickViewAction(name: string) {
   openViewMenu();
   fireEvent.click(screen.getByRole("menuitem", { name }));
@@ -383,7 +394,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Editor" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
     expect(document.querySelector(".cm-editor")).toBeTruthy();
-    expect(await screen.findByText("Version v0.5.1")).toBeTruthy();
+    expect(await screen.findByText("Version v0.5.2")).toBeTruthy();
 
     // Panel visibility is controlled from the View menu only.
     clickViewToggle("Terminal");
@@ -411,11 +422,12 @@ describe("App Stage 2 shell", () => {
     expect(document.documentElement.dataset.theme).toBe("light");
   });
 
-  it("switches to an explicit theme via the View menu and persists it", async () => {
+  it("switches to an explicit theme via Settings and persists it", async () => {
     await renderAppAndWait();
-
-    openViewMenu();
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Dark" }));
+    clickFileAction("Settings…");
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    fireEvent.change(within(dialog).getByLabelText("Theme"), { target: { value: "dark" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
     expect(mocks.saveSettings).toHaveBeenCalledTimes(1);
@@ -427,18 +439,22 @@ describe("App Stage 2 shell", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
 
-  it("switches language to Russian, localizes menus/panels/dialogs and persists it", async () => {
+  it("switches language to Russian via Settings, localizes UI and persists both directions", async () => {
     await renderAppAndWait();
-
-    openViewMenu();
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Русский" }));
+    clickFileAction("Settings…");
+    let dialog = await screen.findByRole("dialog", { name: "Settings" });
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Language" }));
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "Language" }), {
+      target: { value: "ru" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
     expect(await screen.findByRole("heading", { name: "Проводник" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Файл" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Редактор" })).toBeTruthy();
     expect(screen.getByText("Папка не открыта")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Открыть папку…" })).toBeTruthy();
-    expect(await screen.findByText("Версия v0.5.1")).toBeTruthy();
+    expect(await screen.findByText("Версия v0.5.2")).toBeTruthy();
     expect(document.documentElement.lang).toBe("ru");
 
     const saved = mocks.saveSettings.mock.calls[0]?.[0] as Settings;
@@ -447,20 +463,25 @@ describe("App Stage 2 shell", () => {
     // New UI (About modal) uses the selected language too.
     fireEvent.click(screen.getByRole("menuitem", { name: "Справка" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "О программе cat#" }));
-    const dialog = screen.getByRole("dialog", { name: "О программе cat#" });
+    dialog = screen.getByRole("dialog", { name: "О программе cat#" });
     expect(dialog.textContent).toContain("Лёгкий текстовый редактор с возможностями минималистичной IDE.");
-    expect(dialog.textContent).toContain("Версия v0.5.1");
+    expect(dialog.textContent).toContain("Версия v0.5.2");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
-    // Switch back to English and verify menus/status flip back.
+    // Switch back to English through Settings and verify menus/status flip back.
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
-
-    fireEvent.click(screen.getByRole("menuitem", { name: "Вид" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "English" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Файл" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Настройки…" }));
+    dialog = await screen.findByRole("dialog", { name: "Настройки" });
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Язык интерфейса" }));
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "Язык" }), {
+      target: { value: "en" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
     expect(await screen.findByRole("heading", { name: "Explorer" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
-    expect(await screen.findByText("Version v0.5.1")).toBeTruthy();
+    expect(await screen.findByText("Version v0.5.2")).toBeTruthy();
     expect(document.documentElement.lang).toBe("en");
 
     const secondSave = mocks.saveSettings.mock.calls[1]?.[0] as Settings;
@@ -478,7 +499,7 @@ describe("App Stage 2 shell", () => {
 
     const dialog = screen.getByRole("dialog", { name: "About cat#" });
     expect(dialog.textContent).toContain("A lightweight text editor with minimalist IDE capabilities.");
-    expect(dialog.textContent).toContain("Version v0.5.1");
+    expect(dialog.textContent).toContain("Version v0.5.2");
     expect(document.activeElement).toBe(dialog.querySelector("[data-autofocus]"));
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -498,17 +519,19 @@ describe("App Stage 2 shell", () => {
     await waitFor(() => expect(mocks.acknowledgeClose).toHaveBeenCalledTimes(1));
   });
 
-  it("shows a localized error toast when saving settings fails", async () => {
+  it("shows a localized error in Settings when saving settings fails", async () => {
     mocks.saveSettings.mockRejectedValueOnce({ code: "SETTINGS_IO", kind: "system", params: {} });
     await renderAppAndWait();
+    clickFileAction("Settings…");
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    fireEvent.change(within(dialog).getByLabelText("Theme"), { target: { value: "dark" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    openViewMenu();
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Dark" }));
-
-    const alert = await screen.findByRole("alert");
+    const alert = await within(dialog).findByRole("alert");
     expect(alert.textContent).toContain(
-      "Settings could not be saved. The change will not persist after restart.",
+      "The settings file could not be read or written.",
     );
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
     // The optimistic UI change is kept; no automatic retry is attempted.
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(mocks.saveSettings).toHaveBeenCalledTimes(1);
@@ -957,8 +980,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "File" }));
 
     // Localized labels update together with the rest of the UI language.
-    openViewMenu();
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Русский" }));
+    await switchLanguageViaSettings("ru");
     await screen.findByRole("heading", { name: "Проводник" });
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Файл" }));
@@ -1204,11 +1226,13 @@ describe("App UI hotfix v0.3.3", () => {
     const terminalItem = () => screen.getByRole("menuitemcheckbox", { name: "Terminal" });
     expect(sidebarItem().getAttribute("aria-checked")).toBe("true");
     expect(terminalItem().getAttribute("aria-checked")).toBe("false");
-    // Panel toggles and the Theme/Language groups live in the View menu.
+    // View menu keeps panel toggles and pane commands only; theme, language
+    // and vertical tabs were moved to Settings/removed in hotfix v0.5.2.
     const viewMenu = screen.getByRole("menu", { name: "View" });
-    expect(within(viewMenu).getAllByRole("separator")).toHaveLength(3);
-    expect(within(viewMenu).getByText("Theme")).toBeTruthy();
-    expect(within(viewMenu).getByText("Language")).toBeTruthy();
+    expect(within(viewMenu).getAllByRole("separator")).toHaveLength(1);
+    expect(within(viewMenu).queryByText("Theme")).toBeNull();
+    expect(within(viewMenu).queryByText("Language")).toBeNull();
+    expect(within(viewMenu).queryByText("Vertical Tabs")).toBeNull();
     expect(within(viewMenu).getByText("Editor panes")).toBeTruthy();
 
     // Toggling closes the menu and really hides the panel and its resizer.
@@ -1349,13 +1373,19 @@ describe("App UI hotfix v0.3.3", () => {
       fireEvent.keyDown(document, { key: "Escape" });
       expect(screen.queryByRole("menu")).toBeNull();
 
-      // RU/EN labels keep the same anchor geometry.
+      // RU/EN labels keep the same anchor geometry. Switch language via Settings.
       act(() => {
         setViewport(1024, 768);
         rects.file = { left: 60, top: 0, width: 40, height: 30 };
       });
-      fireEvent.click(screen.getByRole("menuitem", { name: "View" }));
-      fireEvent.click(await screen.findByRole("menuitemradio", { name: "Русский" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Settings…" }));
+      const settingsDialog = await screen.findByRole("dialog", { name: "Settings" });
+      fireEvent.click(within(settingsDialog).getByRole("tab", { name: "Language" }));
+      fireEvent.change(within(settingsDialog).getByRole("combobox", { name: "Language" }), {
+        target: { value: "ru" },
+      });
+      fireEvent.click(within(settingsDialog).getByRole("button", { name: "Save" }));
       await screen.findByRole("heading", { name: "Проводник" });
 
       fireEvent.click(screen.getByRole("menuitem", { name: "Файл" }));
@@ -1406,7 +1436,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(aboutLogo?.querySelector("path")?.getAttribute("d")).toBe(logoPath);
     expect(dialog.querySelector("img")).toBeNull();
     expect(within(dialog).getByText("cat#")).toBeTruthy();
-    expect(dialog.textContent).toContain("Version v0.5.1");
+    expect(dialog.textContent).toContain("Version v0.5.2");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Both instances inherit the accent color through currentColor, so they
@@ -1428,20 +1458,19 @@ describe("App UI hotfix v0.3.3", () => {
       "About cat#",
     ]);
     expect(within(helpMenu).getAllByRole("separator")).toHaveLength(1);
-    const versionInfo = within(helpMenu).getByText("Version v0.5.1");
+    const versionInfo = within(helpMenu).getByText("Version v0.5.2");
     expect(versionInfo.closest("button")).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
 
     // Localized Help keeps the same action plus existing version information.
-    fireEvent.click(screen.getByRole("menuitem", { name: "View" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Русский" }));
+    await switchLanguageViaSettings("ru");
     await screen.findByRole("heading", { name: "Проводник" });
     fireEvent.click(screen.getByRole("menuitem", { name: "Справка" }));
     const ruHelp = screen.getByRole("menu", { name: "Справка" });
     expect(within(ruHelp).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "О программе cat#",
     ]);
-    const ruVersion = within(ruHelp).getByText("Версия v0.5.1");
+    const ruVersion = within(ruHelp).getByText("Версия v0.5.2");
     expect(ruVersion.closest("button")).toBeNull();
   });
 
@@ -1547,17 +1576,13 @@ describe("Stage 4 editor documents", () => {
     clickEditAction("Undo");
     await waitFor(() => expect(editorView().state.doc.toString()).toBe("hello\n"));
 
-    // Vertical tabs use the existing settings.tabs.vertical field.
-    clickViewToggle("Vertical Tabs");
-    await waitFor(() =>
-      expect(screen.getByRole("tablist", { name: "Open documents" }).className).toContain("tab-bar--vertical"),
-    );
-    const saved = mocks.saveSettings.mock.calls.at(-1)?.[0] as Settings;
-    expect(saved.tabs.vertical).toBe(true);
-    clickViewToggle("Vertical Tabs");
-    await waitFor(() =>
-      expect(screen.getByRole("tablist", { name: "Open documents" }).className).not.toContain("tab-bar--vertical"),
-    );
+    // Hotfix v0.5.2: tabs are always horizontal; no vertical mode exists.
+    const tabList = screen.getByRole("tablist", { name: "Open documents" });
+    expect(tabList.getAttribute("aria-orientation")).toBe("horizontal");
+    expect(tabList.className).not.toContain("vertical");
+    openViewMenu();
+    expect(screen.queryByRole("menuitemcheckbox", { name: "Vertical Tabs" })).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
 
     // Per-tab close removes only that document and updates the active tab.
     fireEvent.click(screen.getByRole("button", { name: "Close second.txt" }));
@@ -2010,8 +2035,7 @@ describe("Hotfix v0.4.1 empty tabs", () => {
   it("localizes the empty tab close tooltip and aria-label in Russian", async () => {
     await renderAppAndWait();
     await waitForInitialEditor();
-    openViewMenu();
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Русский" }));
+    await switchLanguageViaSettings("ru");
     await screen.findByRole("heading", { name: "Проводник" });
 
     const closeButton = screen.getByRole("button", { name: "Закрыть Untitled 1" });
@@ -2271,6 +2295,172 @@ describe("Hotfix v0.5.1 split pane sizing", () => {
   });
 });
 
+describe("Hotfix v0.5.2 settings sections", () => {
+  it("switches horizontal settings sections, preserves draft values and supports keyboard navigation", async () => {
+    await renderAppAndWait();
+    clickFileAction("Settings…");
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    const tablist = within(dialog).getByRole("tablist", { name: "Settings sections" });
+    expect(tablist.className).toContain("settings-tabs");
+    const tabs = within(tablist).getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Language",
+      "Appearance",
+      "Editor",
+      "Session & Recovery",
+      "Terminal",
+      "Git",
+    ]);
+    expect(within(dialog).getByRole("tab", { name: "Appearance" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.change(within(dialog).getByLabelText("Theme"), { target: { value: "dark" } });
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Editor" }));
+    expect(within(dialog).getByLabelText("Font size")).toBeTruthy();
+    expect(within(dialog).queryByLabelText("Theme")).toBeNull();
+    expect(within(dialog).queryByText("Vertical tabs")).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Appearance" }));
+    expect((within(dialog).getByLabelText("Theme") as HTMLSelectElement).value).toBe("dark");
+
+    const appearanceTab = within(dialog).getByRole("tab", { name: "Appearance" });
+    appearanceTab.focus();
+    fireEvent.keyDown(appearanceTab, { key: "ArrowRight" });
+    expect(within(dialog).getByRole("tab", { name: "Editor" }).getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(within(dialog).getByRole("tab", { name: "Editor" }));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "End" });
+    expect(within(dialog).getByRole("tab", { name: "Git" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Home" });
+    expect(within(dialog).getByRole("tab", { name: "Language" }).getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Session & Recovery" }));
+    expect(within(dialog).getByLabelText("Enable autosave")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Terminal" }));
+    expect(within(dialog).getByLabelText("Shell")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Git" }));
+    expect(within(dialog).getByLabelText("Git executable path")).toBeTruthy();
+  });
+
+  it("keeps tabs horizontal with a legacy vertical setting and restores session tabs", async () => {
+    const legacySettings = {
+      ...structuredClone(DEFAULT_SETTINGS),
+      tabs: { vertical: true },
+    } as Settings;
+    mocks.getSettings.mockResolvedValueOnce(legacySettings);
+    const bootstrap = emptyBootstrap();
+    bootstrap.session.tabs = [
+      {
+        tabId: "tab-notes",
+        docId: "doc-notes",
+        paneId: "pane-1",
+        position: 0,
+        active: true,
+        languageOverride: null,
+        draftId: null,
+      },
+    ];
+    bootstrap.session.documents = [
+      {
+        docId: "doc-notes",
+        title: "notes.txt",
+        kind: "workspace",
+        displayPath: "notes.txt",
+        encoding: "utf8",
+        eol: "lf",
+        stamp: { ...stampFixture },
+        readOnly: false,
+        missing: false,
+      },
+    ];
+    mocks.getBootstrap.mockResolvedValueOnce(bootstrap);
+    mocks.loadDocument.mockResolvedValueOnce({ ...notesFixture });
+
+    await renderAppAndWait();
+    expect(await screen.findByRole("tab", { name: "notes.txt" })).toBeTruthy();
+    const tablist = screen.getByRole("tablist", { name: "Open documents" });
+    expect(tablist.className).not.toContain("vertical");
+    expect(tablist.getAttribute("aria-orientation")).toBe("horizontal");
+    openViewMenu();
+    const viewMenu = screen.getByRole("menu", { name: "View" });
+    expect(within(viewMenu).queryByRole("menuitemcheckbox", { name: "Vertical Tabs" })).toBeNull();
+    expect(within(viewMenu).queryByText("Theme")).toBeNull();
+    expect(within(viewMenu).queryByText("Language")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+  });
+});
+
+describe("Hotfix v0.5.2 empty editor close button", () => {
+  it("closes an empty tab from the editor area with tooltip and hides without a tab", async () => {
+    mocks.getBootstrap.mockResolvedValueOnce(bootstrapWithEmptyTab());
+    await renderAppAndWait();
+    await screen.findByRole("tab", { name: "Empty tab" });
+    const close = screen.getByRole("button", { name: "Close empty tab in editor" });
+    expect(close.closest(".editor-empty")).toBeTruthy();
+    expect(close.getAttribute("aria-label")).toBe("Close empty tab in editor");
+    fireEvent.mouseEnter(close);
+    expect((await screen.findByRole("tooltip")).textContent).toBe("Close empty tab in editor");
+    fireEvent.mouseLeave(close);
+    fireEvent.click(close);
+    await waitFor(() => expect(screen.queryAllByRole("tab")).toHaveLength(0));
+    expect(screen.queryByRole("button", { name: "Close empty tab in editor" })).toBeNull();
+    expect(mocks.closeDocument).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByText("No document open")).toBeTruthy();
+  });
+
+  it("is not shown for editors with open documents", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    expect(screen.queryByRole("button", { name: "Close empty tab in editor" })).toBeNull();
+    expect(document.querySelector(".editor-empty__close")).toBeNull();
+  });
+
+  it("targets the corresponding empty tab in nested Split panes without touching others", async () => {
+    const bootstrap = emptyBootstrap();
+    bootstrap.session.layout = {
+      type: "split",
+      dir: "row",
+      ratio: 0.5,
+      a: { type: "pane", paneId: "pane-1" },
+      b: {
+        type: "split",
+        dir: "column",
+        ratio: 0.5,
+        a: { type: "pane", paneId: "pane-2" },
+        b: { type: "pane", paneId: "pane-3" },
+      },
+    };
+    bootstrap.session.panes = [{ paneId: "pane-1" }, { paneId: "pane-2" }, { paneId: "pane-3" }];
+    bootstrap.session.tabs = [
+      { tabId: "tab-e1", docId: "doc-g1", paneId: "pane-1", position: 0, active: true, languageOverride: null, draftId: null },
+      { tabId: "tab-e2", docId: "doc-g2", paneId: "pane-2", position: 0, active: true, languageOverride: null, draftId: null },
+      { tabId: "tab-e3", docId: "doc-g3", paneId: "pane-3", position: 0, active: true, languageOverride: null, draftId: null },
+    ];
+    bootstrap.session.activePaneId = "pane-1";
+    mocks.getBootstrap.mockResolvedValueOnce(bootstrap);
+
+    await renderAppAndWait();
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(3));
+    expect(screen.getAllByRole("button", { name: "Close empty tab in editor" })).toHaveLength(3);
+    const pane2 = document.querySelector('[data-pane-id="pane-2"]') as HTMLElement;
+    fireEvent.click(within(pane2).getByRole("button", { name: "Close empty tab in editor" }));
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(2));
+    expect(document.querySelector('[data-pane-id="pane-2"]')).toBeNull();
+    expect(document.querySelector('[data-pane-id="pane-1"]')).toBeTruthy();
+    expect(document.querySelector('[data-pane-id="pane-3"]')).toBeTruthy();
+    expect(screen.getAllByRole("tab", { name: "Empty tab" })).toHaveLength(2);
+    expect(mocks.closeDocument).not.toHaveBeenCalled();
+
+    const pane1 = document.querySelector('[data-pane-id="pane-1"]') as HTMLElement;
+    fireEvent.click(within(pane1).getByRole("button", { name: "Close empty tab in editor" }));
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(1));
+    expect(document.querySelector('[data-pane-id="pane-1"]')).toBeNull();
+    expect(document.querySelector('[data-pane-id="pane-3"]')).toBeTruthy();
+    expect(screen.getAllByRole("tab", { name: "Empty tab" })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Close empty tab in editor" })).toBeTruthy();
+    expect(mocks.closeDocument).not.toHaveBeenCalled();
+  });
+});
+
 describe("Stage 5 session and settings", () => {
   it("restores layout, tabs, panels, workspace and dirty drafts, then saves the session", async () => {
     const bootstrap = emptyBootstrap();
@@ -2419,6 +2609,7 @@ describe("Stage 5 session and settings", () => {
 
     clickFileAction("Settings…");
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Session & Recovery" }));
     const autosave = within(dialog).getByLabelText("Enable autosave") as HTMLInputElement;
     expect(autosave.checked).toBe(false);
     fireEvent.click(autosave);

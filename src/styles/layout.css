@@ -275,10 +275,6 @@ body.split-pane-resizing--column * {
   background: var(--color-bg-surface);
 }
 
-.editor-pane--vertical-tabs {
-  flex-direction: row;
-}
-
 .editor-pane__main {
   display: flex;
   flex: 1;
@@ -292,7 +288,7 @@ body.split-pane-resizing--column * {
   box-shadow: inset 0 -1px 0 var(--color-accent);
 }
 
-/* Document tabs (horizontal default, vertical via settings.tabs.vertical) */
+/* Document tabs (always horizontal) */
 .tab-bar {
   display: flex;
   flex: none;
@@ -304,17 +300,6 @@ body.split-pane-resizing--column * {
   background: var(--color-bg-sidebar);
   border-bottom: 1px solid var(--color-border);
   scrollbar-width: thin;
-}
-
-.tab-bar--vertical {
-  flex-direction: column;
-  width: 190px;
-  max-width: 38%;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  border-right: 1px solid var(--color-border);
-  border-bottom: 0;
 }
 
 .tab {
@@ -329,21 +314,10 @@ body.split-pane-resizing--column * {
   user-select: none;
 }
 
-.tab-bar--vertical .tab {
-  width: 100%;
-  max-width: none;
-  border-right: 0;
-  border-bottom: 1px solid var(--color-border);
-}
-
 .tab--active {
   color: var(--color-text);
   background: var(--color-bg-surface);
   box-shadow: inset 0 2px 0 var(--color-accent);
-}
-
-.tab-bar--vertical .tab--active {
-  box-shadow: inset 2px 0 0 var(--color-accent);
 }
 
 .tab--drop-target {
@@ -409,7 +383,6 @@ body.split-pane-resizing--column * {
   font-size: var(--font-size-xs);
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
 }
 
 .editor-language__select:focus-visible {
@@ -460,7 +433,6 @@ body.split-pane-resizing--column * {
   line-height: 1.5;
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
   white-space: nowrap;
 }
 
@@ -480,6 +452,7 @@ body.split-pane-resizing--column * {
 }
 
 .editor-empty {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -489,6 +462,18 @@ body.split-pane-resizing--column * {
   padding: var(--space-5);
   color: var(--color-text-secondary);
   text-align: center;
+}
+
+.editor-empty__close {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  width: var(--control-height-md);
+  height: var(--control-height-md);
+}
+
+.editor-empty__close:hover:not(:disabled) {
+  color: var(--color-accent);
 }
 
 .editor-empty__title {
@@ -538,7 +523,6 @@ body.split-pane-resizing--column * {
   font: inherit;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-sm);
 }
 
 .file-tree__link:hover:not(:disabled) {
@@ -776,6 +760,5 @@ body.split-pane-resizing--column * {
   inset: calc(var(--menubar-height) + var(--space-3)) var(--space-4) var(--space-4);
   z-index: var(--z-probe);
   overflow: auto;
-  border-radius: var(--radius-md);
   box-shadow: var(--shadow-modal);
 }

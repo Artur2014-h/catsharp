@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS: Settings = {
     completion: { enabled: true, delayMs: 250 },
     autosave: { enabled: false, intervalSeconds: 30 },
   },
+  // Legacy v1 field kept so existing settings.json files still parse; tabs are always horizontal.
   tabs: { vertical: false },
   terminal: { shell: "powershell", workingDirectory: null },
   git: { executablePath: null },
@@ -34,7 +35,6 @@ type SettingsContextValue = {
   loadError: ReturnType<typeof toAppError> | null;
   setTheme: (theme: ThemePreference) => Promise<SettingsUpdateResult>;
   setLanguage: (language: LanguagePreference) => Promise<SettingsUpdateResult>;
-  setTabsVertical: (vertical: boolean) => Promise<SettingsUpdateResult>;
   updateSettings: (next: Settings) => Promise<SettingsUpdateResult>;
   applyImportedSettings: (settings: Settings) => void;
 };
@@ -104,20 +104,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     [persist],
   );
 
-  const applyTabs = useCallback(
-    (patch: Partial<Settings["tabs"]>): Promise<SettingsUpdateResult> => {
-      const current = settingsRef.current;
-      const next: Settings = {
-        ...current,
-        tabs: { ...current.tabs, ...patch },
-      };
-      settingsRef.current = next;
-      setSettingsState(next);
-      return persist(next);
-    },
-    [persist],
-  );
-
   const setTheme = useCallback(
     (theme: ThemePreference) => applyInterface({ theme }),
     [applyInterface],
@@ -125,10 +111,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const setLanguage = useCallback(
     (language: LanguagePreference) => applyInterface({ language }),
     [applyInterface],
-  );
-  const setTabsVertical = useCallback(
-    (vertical: boolean) => applyTabs({ vertical }),
-    [applyTabs],
   );
   const updateSettings = useCallback(
     (next: Settings): Promise<SettingsUpdateResult> => {
@@ -152,7 +134,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       loadError,
       setTheme,
       setLanguage,
-      setTabsVertical,
       updateSettings,
       applyImportedSettings,
     }),
@@ -161,7 +142,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       loadError,
       loaded,
       setLanguage,
-      setTabsVertical,
       setTheme,
       settings,
       updateSettings,

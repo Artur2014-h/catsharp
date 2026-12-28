@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { AppInfo, LanguagePreference, Settings, ThemePreference } from "../bindings";
+import type { AppInfo, Settings } from "../bindings";
 import { EditorWorkspace, type EditorWorkspaceHandle } from "../features/editor/EditorWorkspace";
 import { activeTabOfPane } from "../features/editor/layout";
 import { canFormatLanguage, resolveLanguageId } from "../features/editor/languages";
@@ -24,9 +24,6 @@ export function AppShell() {
   const {
     settings,
     loadError,
-    setTheme,
-    setLanguage,
-    setTabsVertical,
     updateSettings,
     applyImportedSettings,
   } = useSettings();
@@ -71,30 +68,6 @@ export function AppShell() {
       cancelled = true;
     };
   }, []);
-
-  const handleThemeChange = useCallback(
-    async (theme: ThemePreference) => {
-      const result = await setTheme(theme);
-      if (!result.ok) toast.error(t("toast.saveFailed"));
-    },
-    [setTheme, t, toast],
-  );
-
-  const handleLanguageChange = useCallback(
-    async (language: LanguagePreference) => {
-      const result = await setLanguage(language);
-      if (!result.ok) toast.error(t("toast.saveFailed"));
-    },
-    [setLanguage, t, toast],
-  );
-
-  const handleTabsVerticalChange = useCallback(
-    async (vertical: boolean) => {
-      const result = await setTabsVertical(vertical);
-      if (!result.ok) toast.error(t("toast.saveFailed"));
-    },
-    [setTabsVertical, t, toast],
-  );
 
   const handleSaveSettings = useCallback(
     async (next: Settings): Promise<SettingsUpdateResult> => {
@@ -149,14 +122,8 @@ export function AppShell() {
       <MenuBar
         sidebarVisible={sidebarVisible}
         terminalVisible={terminalVisible}
-        tabsVertical={settings.tabs.vertical}
-        theme={settings.interface.theme}
-        language={settings.interface.language}
         onToggleSidebar={documents.toggleSidebar}
         onToggleTerminal={documents.toggleTerminal}
-        onToggleTabsVertical={() => void handleTabsVerticalChange(!settings.tabs.vertical)}
-        onThemeChange={(theme) => void handleThemeChange(theme)}
-        onLanguageChange={(language) => void handleLanguageChange(language)}
         onShowAbout={() => setAboutOpen(true)}
         onNewFile={() => void documents.newUntitled()}
         onOpenFile={() => void documents.openExternalFile()}

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
-import type { LanguagePreference, ThemePreference } from "../bindings";
 import { useI18n, type MessageKey } from "../i18n";
 import { useAnchoredPosition } from "./AnchoredPopup";
 import { CatLogoIcon } from "./icons";
@@ -8,14 +7,8 @@ import { CatLogoIcon } from "./icons";
 export type MenuBarProps = {
   sidebarVisible: boolean;
   terminalVisible: boolean;
-  tabsVertical: boolean;
-  theme: ThemePreference;
-  language: LanguagePreference;
   onToggleSidebar: () => void;
   onToggleTerminal: () => void;
-  onToggleTabsVertical: () => void;
-  onThemeChange: (theme: ThemePreference) => void;
-  onLanguageChange: (language: LanguagePreference) => void;
   onShowAbout: () => void;
   onNewFile: () => void;
   onOpenFile: () => void;
@@ -47,8 +40,6 @@ export type MenuBarProps = {
 
 type MenuId = "file" | "edit" | "view" | "help";
 const MENU_ORDER: MenuId[] = ["file", "edit", "view", "help"];
-const THEMES: ThemePreference[] = ["system", "light", "dark"];
-const LANGUAGES: LanguagePreference[] = ["system", "ru", "en"];
 
 const MENU_LABEL_KEYS: Record<MenuId, MessageKey> = {
   file: "menu.file",
@@ -91,14 +82,8 @@ export function MenuBar(props: MenuBarProps) {
   const {
     sidebarVisible,
     terminalVisible,
-    tabsVertical,
-    theme,
-    language,
     onToggleSidebar,
     onToggleTerminal,
-    onToggleTabsVertical,
-    onThemeChange,
-    onLanguageChange,
     onShowAbout,
     onNewFile,
     onOpenFile,
@@ -347,13 +332,6 @@ export function MenuBar(props: MenuBarProps) {
               >
                 {t("menu.view.terminal")}
               </MenuItemButton>
-              <MenuItemButton
-                checked={tabsVertical}
-                checkRole="menuitemcheckbox"
-                onSelect={() => runAndClose(onToggleTabsVertical)}
-              >
-                {t("menu.view.verticalTabs")}
-              </MenuItemButton>
               <div className="menu__separator" role="separator" />
               <div className="menu__group-label">{t("menu.view.panes")}</div>
               <MenuItemButton disabled={!canSplit} onSelect={() => runAndClose(onSplitRight)}>
@@ -365,28 +343,6 @@ export function MenuBar(props: MenuBarProps) {
               <MenuItemButton disabled={!canClosePane} onSelect={() => runAndClose(onClosePane)}>
                 {t("menu.view.closePane")}
               </MenuItemButton>
-              <div className="menu__separator" role="separator" />
-              <div className="menu__group-label">{t("menu.view.theme")}</div>
-              {THEMES.map((option) => (
-                <MenuItemButton
-                  key={option}
-                  checked={theme === option}
-                  onSelect={() => runAndClose(() => onThemeChange(option))}
-                >
-                  {t(`theme.${option}`)}
-                </MenuItemButton>
-              ))}
-              <div className="menu__separator" role="separator" />
-              <div className="menu__group-label">{t("menu.view.language")}</div>
-              {LANGUAGES.map((option) => (
-                <MenuItemButton
-                  key={option}
-                  checked={language === option}
-                  onSelect={() => runAndClose(() => onLanguageChange(option))}
-                >
-                  {t(`language.${option}`)}
-                </MenuItemButton>
-              ))}
             </>
           ) : null}
 

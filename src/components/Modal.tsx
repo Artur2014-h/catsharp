@@ -21,6 +21,8 @@ export type ModalProps = {
   actions?: ReactNode;
   /** Overrides restoring the previously focused element when the modal closes. */
   restoreFocus?: (() => void) | undefined;
+  /** Optional class on the dialog panel (e.g. wider settings modal). */
+  panelClassName?: string | undefined;
 };
 
 /**
@@ -35,6 +37,7 @@ export function Modal({
   children,
   actions,
   restoreFocus,
+  panelClassName,
 }: ModalProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -112,7 +115,7 @@ export function Modal({
     >
       <div
         ref={dialogRef}
-        className="modal"
+        className={`modal${panelClassName ? ` ${panelClassName}` : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
