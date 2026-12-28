@@ -3,11 +3,17 @@ import type { LanguageId } from "./languages";
 export type PaneId = string;
 export type SplitDirection = "row" | "column";
 
+export const DEFAULT_SPLIT_RATIO = 0.5;
+export const MIN_SPLIT_RATIO = 0.05;
+export const MAX_SPLIT_RATIO = 0.95;
+
 export type PaneNode = { type: "pane"; paneId: PaneId };
 export type SplitNode = {
   type: "split";
   id: string;
   direction: SplitDirection;
+  /** Share of the available space given to the first child (0..1). */
+  ratio: number;
   first: LayoutNode;
   second: LayoutNode;
 };
@@ -260,6 +266,7 @@ export function splitPane(
     type: "split",
     id: splitId,
     direction,
+    ratio: DEFAULT_SPLIT_RATIO,
     first: target,
     second: { type: "pane", paneId: newPaneId },
   };
@@ -306,4 +313,30 @@ export function setTabLanguageOverride(
     ...state,
     tabs: { ...state.tabs, [tabId]: { ...tab, languageOverride } },
   };
+}
+
+export function clampSplitRatio(ratio: number): number {
+  if (!Number.isFinite(ratio)) return DEFAULT_SPLIT_RATIO;
+  return Math.max(MIN_SPLIT_RATIO, Math.min(MAX_SPLIT_RATIO, ratio));
+}
+
+function setSplitRatioNode(node: LayoutNode, splitId: string, ratio: number): LayoutNode {
+  if (node.type === "pane") return node;
+  if (node.id === splitId) {
+    return node.ratio === ratio ? node : { ...node, ratio };
+  }
+  const first = setSplitRatioNode(node.first, splitId, ratio);
+  const second = setSplitRatioNode(node.second, splitId, ratio);
+  if (first === node.first && second === node.second) return node;
+  return { ...node, first, second };
+}
+
+export function setSplitRatio(
+  state: EditorLayoutState,
+  splitId: string,
+  ratio: number,
+): EditorLayoutState {
+  const clamped = clampSplitRatio(ratio);
+  const tree = setSplitRatioNode(state.tree, splitId, clamped);
+  return tree === state.tree ? state : { ...state, tree };
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_SETTINGS } from "../../stores/settings";
 import { EditorViewPool } from "./EditorViewPool";
+import { buildSearchQuery } from "./search";
 
 function host(): HTMLDivElement {
   const element = document.createElement("div");
@@ -142,18 +143,34 @@ describe("EditorViewPool", () => {
     element.remove();
   });
 
-  it("opens the localized search/replace panel for the requested view", () => {
+  it("finds, replaces one and replaces all through undoable editor transactions", () => {
     const pool = new EditorViewPool();
     const element = host();
+    const texts: string[] = [];
     const view = pool.ensureView(
-      options({ initialText: "a b", uiLanguage: "ru" }),
+      options({ initialText: "alpha beta alpha", onChange: (text) => texts.push(text) }),
     );
     pool.attach("tab-1", element);
-    expect(pool.openSearch("tab-1", false)).toBe(true);
-    expect(view.dom.querySelector(".cm-search")).toBeTruthy();
-    expect(view.dom.querySelector('input[name="search"]')?.getAttribute("aria-label")).toBe("Найти");
-    expect(view.dom.querySelector('input[name="replace"]')?.getAttribute("aria-label")).toBe("Заменить");
-    expect(view.dom.querySelector('button[name="close"]')?.getAttribute("aria-label")).toBe("Закрыть");
+    const query = buildSearchQuery("alpha", "gamma", {
+      caseSensitive: true,
+      regexp: false,
+      wholeWord: false,
+    });
+    expect(pool.countMatches("tab-1", query)).toBe(2);
+    expect(pool.findMatch("tab-1", query, false)).toEqual({ from: 0, to: 5 });
+    expect(view.state.selection.main.from).toBe(0);
+    expect(view.state.selection.main.to).toBe(5);
+    expect(pool.findMatch("tab-1", query, false)).toEqual({ from: 11, to: 16 });
+    expect(pool.findMatch("tab-1", query, true)).toEqual({ from: 0, to: 5 });
+    expect(pool.replaceCurrent("tab-1", query)).toBe(true);
+    expect(view.state.doc.toString()).toBe("gamma beta alpha");
+    expect(texts.at(-1)).toBe("gamma beta alpha");
+    expect(pool.undo("tab-1")).toBe(true);
+    expect(view.state.doc.toString()).toBe("alpha beta alpha");
+    expect(pool.replaceAllMatches("tab-1", query)).toBe(2);
+    expect(view.state.doc.toString()).toBe("gamma beta gamma");
+    expect(pool.undo("tab-1")).toBe(true);
+    expect(view.state.doc.toString()).toBe("alpha beta alpha");
     pool.destroyAll();
     element.remove();
   });

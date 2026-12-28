@@ -1,6 +1,8 @@
 import type { LayoutNode as SessionLayoutNode, SessionState_Serialize } from "../../bindings";
 import type { SplitDirection as BackendSplitDirection } from "../../bindings";
 import {
+  DEFAULT_SPLIT_RATIO,
+  clampSplitRatio,
   listPaneIds,
   type EditorLayoutState,
   type EditorTab,
@@ -17,6 +19,7 @@ function serializeNode(node: LayoutNode): SessionLayoutNode {
     dir: node.direction,
     a: serializeNode(node.first),
     b: serializeNode(node.second),
+    ratio: node.ratio,
   };
 }
 
@@ -30,6 +33,10 @@ function restoreNode(node: SessionLayoutNode, restore: MutableRestore): LayoutNo
     type: "split",
     id: restore.nextSplit(),
     direction: node.dir as BackendSplitDirection,
+    ratio:
+      typeof node.ratio === "number" && Number.isFinite(node.ratio) && node.ratio > 0 && node.ratio < 1
+        ? clampSplitRatio(node.ratio)
+        : DEFAULT_SPLIT_RATIO,
     first: restoreNode(node.a, restore),
     second: restoreNode(node.b, restore),
   };

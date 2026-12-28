@@ -219,6 +219,23 @@ export const en = {
 
   "errors.detailsInLog": "Error code: {code}. See the log for details.",
   "errors.unknown": "Unknown error. See the log for details.",
+  "menu.edit.findReplace": "Find and Replace…",
+  "documents.closeBusy": "Wait for the current operation to finish before closing this tab.",
+  "findReplace.title": "Find and Replace",
+  "findReplace.find": "Find",
+  "findReplace.replace": "Replace with",
+  "findReplace.next": "Find Next",
+  "findReplace.previous": "Find Previous",
+  "findReplace.replaceOne": "Replace",
+  "findReplace.replaceAll": "Replace All",
+  "findReplace.caseSensitive": "Match case",
+  "findReplace.regexp": "Regular expression",
+  "findReplace.wholeWord": "Whole word",
+  "findReplace.matches": "{count} matches",
+  "findReplace.noMatches": "No matches",
+  "findReplace.invalidRegex": "Invalid regular expression",
+  "split.resizer.aria": "Resize editor pane",
+  "split.resizer.hint": "Drag to resize. Double-click to reset.",
 } as const;
 
 export type MessageKey = keyof typeof en;

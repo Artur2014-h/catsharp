@@ -7,6 +7,7 @@ import {
   insertTab,
   listPaneIds,
   moveTab,
+  setSplitRatio,
   splitPane,
 } from "../editor/layout";
 import { buildSessionSnapshot, maxNumericSuffix, restoreLayoutState } from "./sessionLayout";
@@ -21,6 +22,8 @@ function sampleLayout() {
   state = moveTab(state, "tab-2", "pane-2");
   state = splitPane(state, "pane-2", "column", "pane-3", "split-2");
   state = insertTab(state, "pane-3", { id: "tab-3", docId: "doc-3", languageOverride: "markdown" });
+  state = setSplitRatio(state, "split-1", 0.35);
+  state = setSplitRatio(state, "split-2", 0.7);
   state = activatePane(state, "pane-2");
   return state;
 }
@@ -32,10 +35,12 @@ describe("session layout serialization", () => {
     expect(snapshot.layout).toEqual({
       type: "split",
       dir: "row",
+      ratio: 0.35,
       a: { type: "pane", paneId: "pane-1" },
       b: {
         type: "split",
         dir: "column",
+        ratio: 0.7,
         a: { type: "pane", paneId: "pane-2" },
         b: { type: "pane", paneId: "pane-3" },
       },
@@ -80,7 +85,7 @@ describe("session layout serialization", () => {
     const original = sampleLayout();
     const snapshot = buildSessionSnapshot(original, true, false, 300, { "doc-3": "draft-3" });
     const restored = restoreLayoutState({
-      layout: snapshot.layout,
+      layout: snapshot.layout as SessionState_Serialize["layout"],
       panes: snapshot.panes,
       tabs: snapshot.tabs.map((tab) => ({
         ...tab,
@@ -105,11 +110,45 @@ describe("session layout serialization", () => {
     expect(root.type).toBe("split");
     if (root.type === "split") {
       expect(root.direction).toBe("row");
+      expect(root.ratio).toBe(0.35);
       expect(root.second.type).toBe("split");
       if (root.second.type === "split") {
         expect(root.second.direction).toBe("column");
+        expect(root.second.ratio).toBe(0.7);
       }
       expect(root.id).toMatch(/^split-restored-/);
+    }
+  });
+
+  it("defaults old layouts without ratio to 0.5 and sanitizes invalid ratios", () => {
+    const restored = restoreLayoutState({
+      layout: {
+        type: "split",
+        dir: "row",
+        a: { type: "pane", paneId: "p1" },
+        b: {
+          type: "split",
+          dir: "column",
+          ratio: 1.5,
+          a: { type: "pane", paneId: "p2" },
+          b: { type: "pane", paneId: "p3" },
+        },
+      },
+      panes: [{ paneId: "p1" }, { paneId: "p2" }, { paneId: "p3" }],
+      tabs: [],
+      sidebarVisible: true,
+      terminalVisible: false,
+      sidebarWidth: 260,
+      activePaneId: "p1",
+      documents: [],
+    } as unknown as SessionState_Serialize);
+    expect(restored.tree.type).toBe("split");
+    if (restored.tree.type === "split") {
+      expect(restored.tree.ratio).toBe(0.5);
+      expect(restored.tree.second.type).toBe("split");
+      if (restored.tree.second.type === "split") {
+        expect(restored.tree.second.ratio).toBe(0.5);
+      }
     }
   });
 
@@ -118,6 +157,7 @@ describe("session layout serialization", () => {
       layout: {
         type: "split",
         dir: "row",
+        ratio: 0.5,
         a: { type: "pane", paneId: "p1" },
         b: { type: "pane", paneId: "p2" },
       },

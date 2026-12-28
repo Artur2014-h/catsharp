@@ -1,11 +1,12 @@
 import { isolateHistory, redo, undo } from "@codemirror/commands";
-import { openSearchPanel } from "@codemirror/search";
+import type { SearchQuery } from "@codemirror/search";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import type { EditorSettings } from "../../bindings";
 import type { ResolvedLanguage } from "../../i18n";
 import { buildSettingsExtension, editorBaseExtensions } from "./editorExtensions";
+import { collectMatches, findMatch, replacementFor, type SearchMatch } from "./search";
 import {
   isJsxFileName,
   loadLanguageExtension,
@@ -313,19 +314,62 @@ export class EditorViewPool {
     return true;
   }
 
-  openSearch(tabId: string, focusReplace: boolean): boolean {
+  countMatches(tabId: string, query: SearchQuery): number {
     const view = this.getView(tabId);
-    if (!view) return false;
-    view.focus();
-    openSearchPanel(view);
-    if (focusReplace) {
-      const focus = () => {
-        view.dom.querySelector<HTMLInputElement>('input[name="replace"]')?.focus();
-      };
-      focus();
-      if (typeof requestAnimationFrame === "function") requestAnimationFrame(focus);
-    }
+    if (!view || !query.valid || query.search.length === 0) return 0;
+    return collectMatches(view.state, query).length;
+  }
+
+  findMatch(tabId: string, query: SearchQuery, backwards: boolean): SearchMatch | null {
+    const view = this.getView(tabId);
+    if (!view || !query.valid || query.search.length === 0) return null;
+    const selection = view.state.selection.main;
+    const match = findMatch(
+      view.state,
+      query,
+      backwards ? selection.from : selection.to,
+      backwards,
+    );
+    if (!match) return null;
+    view.dispatch({
+      selection: { anchor: match.from, head: match.to },
+      effects: EditorView.scrollIntoView(match.from, { y: "center" }),
+    });
+    return match;
+  }
+
+  replaceCurrent(tabId: string, query: SearchQuery): boolean {
+    const view = this.getView(tabId);
+    if (!view || !query.valid || query.search.length === 0) return false;
+    const matches = collectMatches(view.state, query);
+    if (matches.length === 0) return false;
+    const selection = view.state.selection.main;
+    const match =
+      matches.find((entry) => entry.from === selection.from && entry.to === selection.to) ??
+      matches.find((entry) => entry.from >= selection.from) ??
+      matches[0]!;
+    const insert = replacementFor(query, view.state.doc, match);
+    const anchor = match.from + insert.length;
+    view.dispatch({
+      changes: { from: match.from, to: match.to, insert },
+      selection: { anchor },
+      effects: EditorView.scrollIntoView(match.from, { y: "center" }),
+    });
     return true;
+  }
+
+  replaceAllMatches(tabId: string, query: SearchQuery): number {
+    const view = this.getView(tabId);
+    if (!view || !query.valid || query.search.length === 0) return 0;
+    const matches = collectMatches(view.state, query);
+    if (matches.length === 0) return 0;
+    const changes = matches.map((match) => ({
+      from: match.from,
+      to: match.to,
+      insert: replacementFor(query, view.state.doc, match),
+    }));
+    view.dispatch({ changes });
+    return matches.length;
   }
 
   undo(tabId: string): boolean {

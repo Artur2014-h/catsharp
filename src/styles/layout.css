@@ -162,8 +162,8 @@ body.side-panel-resizing * {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--color-border);
-  gap: 1px;
+  background: var(--color-bg-surface);
+  gap: 0;
 }
 
 .editor-split--row {
@@ -176,11 +176,93 @@ body.side-panel-resizing * {
 
 .editor-split__child {
   display: flex;
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
   background: var(--color-bg-surface);
+}
+
+.editor-split__resizer {
+  position: relative;
+  flex: 0 0 var(--split-resizer-size, 5px);
+  background: transparent;
+  outline: none;
+  user-select: none;
+  touch-action: none;
+}
+
+.editor-split--row > .editor-split__resizer {
+  width: var(--split-resizer-size, 5px);
+  cursor: col-resize;
+}
+
+.editor-split--column > .editor-split__resizer {
+  height: var(--split-resizer-size, 5px);
+  cursor: row-resize;
+}
+
+.editor-split__resizer::before {
+  position: absolute;
+  content: "";
+  background: var(--color-border);
+  transition: background-color var(--duration-fast) ease, width var(--duration-fast) ease,
+    height var(--duration-fast) ease;
+}
+
+.editor-split--row > .editor-split__resizer::before {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.editor-split--column > .editor-split__resizer::before {
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.editor-split__resizer:hover::before,
+.editor-split__resizer:focus-visible::before,
+.editor-split--dragging > .editor-split__resizer::before {
+  background: var(--color-accent);
+}
+
+.editor-split--row > .editor-split__resizer:hover::before,
+.editor-split--row > .editor-split__resizer:focus-visible::before,
+.editor-split--row.editor-split--dragging > .editor-split__resizer::before {
+  width: 2px;
+}
+
+.editor-split--column > .editor-split__resizer:hover::before,
+.editor-split--column > .editor-split__resizer:focus-visible::before,
+.editor-split--column.editor-split--dragging > .editor-split__resizer::before {
+  height: 2px;
+}
+
+.editor-split__resizer:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+body.split-pane-resizing {
+  user-select: none;
+}
+
+body.split-pane-resizing--row,
+body.split-pane-resizing--row * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.split-pane-resizing--column,
+body.split-pane-resizing--column * {
+  cursor: row-resize !important;
+  user-select: none !important;
 }
 
 .editor-pane {
@@ -468,12 +550,18 @@ body.side-panel-resizing * {
 }
 
 .file-tree__actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(var(--explorer-columns, 7), var(--explorer-icon-size, 28px));
+  gap: var(--explorer-gap, 8px);
+  justify-content: start;
   align-items: center;
-  gap: 2px;
   padding: var(--space-1) var(--space-2);
   border-bottom: 1px solid var(--color-border);
+}
+
+.file-tree__actions .icon-button {
+  width: var(--explorer-icon-size, 28px);
+  height: var(--explorer-icon-size, 28px);
 }
 
 .file-tree {

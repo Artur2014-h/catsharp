@@ -574,6 +574,57 @@ describe("FileTree operations", () => {
     expect(screen.getByRole("treeitem", { name: "readme.txt" })).toBeTruthy();
   });
 
+  it("lays out toolbar icons in an adaptive equal-gap grid as the panel width changes", async () => {
+    let resizeCallback: ((entries: ResizeObserverEntry[]) => void) | null = null;
+    class FakeResizeObserver {
+      constructor(callback: (entries: ResizeObserverEntry[]) => void) {
+        resizeCallback = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        const width = this.classList.contains("file-tree__actions") ? 244 : 0;
+        return {
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          right: width,
+          bottom: 0,
+          width,
+          height: 64,
+          toJSON: () => ({}),
+        } as DOMRect;
+      });
+    try {
+      renderTree();
+      const actions = screen.getByRole("toolbar", { name: "File actions" });
+      await waitFor(() => expect(actions.style.getPropertyValue("--explorer-columns")).toBe("7"));
+      expect(Number.parseFloat(actions.style.getPropertyValue("--explorer-gap"))).toBeGreaterThan(2);
+      expect(actions.style.getPropertyValue("--explorer-icon-size")).toBe("28px");
+      act(() => {
+        resizeCallback?.([
+          { contentRect: { width: 464 } } as ResizeObserverEntry,
+        ]);
+      });
+      await waitFor(() => expect(actions.style.getPropertyValue("--explorer-columns")).toBe("10"));
+      act(() => {
+        resizeCallback?.([
+          { contentRect: { width: 184 } } as ResizeObserverEntry,
+        ]);
+      });
+      await waitFor(() => expect(actions.style.getPropertyValue("--explorer-columns")).toBe("5"));
+    } finally {
+      rectSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("localizes workspace states, actions and dialogs in Russian", async () => {
     mocks.getSettings.mockResolvedValue({
       ...structuredClone(DEFAULT_SETTINGS),

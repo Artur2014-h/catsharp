@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -30,6 +31,7 @@ import { useI18n } from "../../i18n";
 import { toAppError } from "../../services/errors";
 import * as fileService from "../../services/files";
 import type { FsEntry, NewEntryKind, WorkspaceInfo } from "../../services/files";
+import { computeExplorerGrid } from "./explorerToolbarLayout";
 
 export type FileTreeProps = {
   /** Workspace restored from the persisted session (SQLite), if any. */
@@ -175,6 +177,38 @@ export function FileTree({
   const [modal, setModal] = useState<ModalState | null>(null);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
   const initialWorkspaceApplied = useRef(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const [explorerGrid, setExplorerGrid] = useState(() => computeExplorerGrid(244, 10));
+
+  useLayoutEffect(() => {
+    const element = actionsRef.current;
+    if (!element) return;
+    const update = (width: number) => {
+      if (Number.isFinite(width) && width > 0) {
+        setExplorerGrid(computeExplorerGrid(width, 10));
+      }
+    };
+    const measure = () => {
+      const rect = element.getBoundingClientRect();
+      const style = window.getComputedStyle(element);
+      const padding = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+      update(rect.width - padding);
+    };
+    measure();
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (entry) update(entry.contentRect.width);
+      });
+      observer.observe(element);
+    }
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
 
   const reportError = useCallback(
     (error: unknown): AppError => {
@@ -794,7 +828,19 @@ export function FileTree({
         </div>
       ) : null}
 
-      <div className="file-tree__actions" role="toolbar" aria-label={t("files.actions.aria")}>
+      <div
+        ref={actionsRef}
+        className="file-tree__actions"
+        role="toolbar"
+        aria-label={t("files.actions.aria")}
+        style={
+          {
+            "--explorer-columns": explorerGrid.columns,
+            "--explorer-gap": `${explorerGrid.gap}px`,
+            "--explorer-icon-size": `${explorerGrid.iconSize}px`,
+          } as CSSProperties
+        }
+      >
         <IconButton
           label={t("files.openFolder")}
           icon={<OpenFolderIcon />}

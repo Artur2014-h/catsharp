@@ -29,6 +29,7 @@ import {
   moveTab as moveTabInLayout,
   removePane,
   removeTab,
+  setSplitRatio as setSplitRatioInLayout,
   setTabLanguageOverride,
   splitPane as splitPaneInLayout,
   type EditorLayoutState,
@@ -202,6 +203,7 @@ export type DocumentsContextValue = {
   closeTab: (paneId: PaneId, tabId: string) => Promise<void>;
   moveTab: (tabId: string, targetPaneId: PaneId, index?: number) => void;
   splitActive: (direction: SplitDirection) => void;
+  setSplitRatio: (splitId: string, ratio: number) => void;
   closePane: (paneId: PaneId) => Promise<void>;
   setTabLanguage: (tabId: string, languageOverride: LanguageId | null) => void;
   formatActive: () => Promise<FormatApplyResult | null>;
@@ -1038,12 +1040,24 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
         removeLayoutTabs([tabId]);
         return;
       }
-      if (busyRef.current) return;
-      if (isDirtySession(session)) {
+      const dirty = isDirtySession(session);
+      // A clean untitled scratch buffer has no unsaved data and can be closed
+      // even while another operation is busy. Real/dirty documents stay behind
+      // the busy guard to keep their backend sequence safe.
+      const cleanUntitled = session.document.kind === "untitled" && !dirty;
+      if (busyRef.current && !cleanUntitled) {
+        toast.warning(t("documents.closeBusy"));
+        return;
+      }
+      if (dirty) {
         const discard = await askDiscard(session.document.title);
         if (!discard) return;
       }
-      if (!begin()) return;
+      const started = begin();
+      if (!started && !cleanUntitled) {
+        toast.warning(t("documents.closeBusy"));
+        return;
+      }
       try {
         await journal.discard(session.document.docId);
         try {
@@ -1055,10 +1069,10 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         reportError(error);
       } finally {
-        end();
+        if (started) end();
       }
     },
-    [askDiscard, begin, end, journal, removeLayoutTabs, removeSessions, reportError],
+    [askDiscard, begin, end, journal, removeLayoutTabs, removeSessions, reportError, t, toast],
   );
 
   const close = useCallback(async () => {
@@ -1113,6 +1127,13 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       if (tab) recordActivation(tab.docId);
     },
     [nextPaneId, recordActivation, updateLayout],
+  );
+
+  const setSplitRatio = useCallback(
+    (splitId: string, ratio: number) => {
+      updateLayout((current) => setSplitRatioInLayout(current, splitId, ratio));
+    },
+    [updateLayout],
   );
 
   const closePane = useCallback(
@@ -1446,6 +1467,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       closeTab,
       moveTab,
       splitActive,
+      setSplitRatio,
       closePane,
       setTabLanguage,
       formatActive,
@@ -1501,6 +1523,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       sidebarVisible,
       sidebarWidth,
       splitActive,
+      setSplitRatio,
       terminalVisible,
       text,
       toggleSidebar,

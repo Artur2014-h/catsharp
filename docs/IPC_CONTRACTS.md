@@ -107,7 +107,7 @@ type AppError = {
 | `draft_read(draftId)` | → `DraftRecovery { base, generation, snapshot, patches, validThroughSeq, truncated }` |
 | `draft_delete(draftId)` | → `()` (только по явному «Не сохранять»/после save) |
 
-`session_save` не принимает пути/контент. Backend сохраняет записи `documents` из собственного реестра. `LayoutNode = { type:"pane", paneId } | { type:"split", dir:"row"|"column", a, b }`; `PaneSnapshot { paneId }`; `TabSnapshot { tabId, docId, paneId, position, active, languageOverride?, draftId? }`.
+`session_save` не принимает пути/контент. Backend сохраняет записи `documents` из собственного реестра. `LayoutNode = { type:"pane", paneId } | { type:"split", dir:"row"|"column", ratio: number, a, b }`; `ratio` добавлен в hotfix v0.5.1 (default 0.5, валидация конечного `0 < ratio < 1`); `PaneSnapshot { paneId }`; `TabSnapshot { tabId, docId, paneId, position, active, languageOverride?, draftId? }`.
 
 **Уточнения реализации Stage 5.**
 - `session_save` валидирует: дерево без дублирующихся/пустых panes (лимит 64 панели, глубина 32), соответствие `panes` листьям дерева, уникальность `tabId`/`docId`, одну активную вкладку на непустую область, валидные `languageOverride` (19 ID), существование `docId` в реестре backend и принадлежность `draftId` тому же документу; нарушения → `SESSION_INVALID`. `sidebarWidth` нормализуется в 200–480; `activePaneId` по умолчанию — первая область. Сохранение выполняется одной SQLite-транзакцией; записи `documents` без вкладок и без черновиков удаляются.

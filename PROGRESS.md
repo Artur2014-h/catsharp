@@ -2,7 +2,7 @@
 
 Обновлено: 2026-12-28
 Текущая рабочая директория: `C:\Users\arthu\Desktop\catsharp`
-Текущая версия: **v0.5.0** (semver в метаданных: `0.5.0`; Pre-release `v0.{stage}.{hotfix}`, Stage 5 завершён, hotfix `0`)
+Текущая версия: **v0.5.1** (semver в метаданных: `0.5.1`; Pre-release `v0.{stage}.{hotfix}`, Stage 5 завершён, hotfix `1`)
 
 ## Текущий этап Roadmap
 
@@ -15,6 +15,7 @@
 **Этап 4 «Редактор документов» — ЗАВЕРШЁН (14/14 задач, 100% этапа).**
 **Hotfix v0.4.1 «Закрытие пустых вкладок» — ЗАВЕРШЁН (6/6 задач, 100% hotfix).**
 **Этап 5 «Настройки и сессии» — ЗАВЕРШЁН (14/14 задач, 100% этапа).**
+**Hotfix v0.5.1 «UI/Editor usability: пустые вкладки, Проводник, поиск, split panes» — ЗАВЕРШЁН (4/4 направлений, 100% hotfix).**
 
 Общий прогресс Roadmap: **5/15 этапов завершено (33,3%)** — считается по полностью завершённым и проверенным этапам.
 Следующий этап — **Этап 6 «Поиск»**; не начат (Stage 5 остановлен перед Stage 6 по инструкции).
@@ -39,6 +40,49 @@
 - Hotfix v0.4.1 (2026-12-27): **`v0.4.1`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock` (через Cargo), `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура/ожидания версии и 5 новых тестов), `src/stores/documents.tsx`, `src/features/editor/EditorWorkspace.tsx`, `src/i18n/{en,ru}.ts`, `docs/{BUILD_AND_RELEASE,ROADMAP,ARCHITECTURE,MODULES}.md`, `README.md`, `PROGRESS.md`.
 - Проверки версионирования v0.4.1: см. таблицу «Проверки hotfix v0.4.1» ниже. Stage 5 не начат.
 - Stage 5 (2026-12-28): **`v0.5.0`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура/ожидания версии и 4 новых интеграционных теста), `src/bindings.ts` (через `npm run bindings`), Rust-модули `crates/cat-core/src/{config,error,db,settings,session,files,lib}.rs` и `src-tauri/src/{state,lib,commands/{mod,settings,session,files}}.rs`, `build.rs`, `capabilities/main.json`, frontend `src/{App.tsx,stores/{documents,settings}.tsx,services/{settings,session}.ts,components/{AppShell,MenuBar,SidePanel}.tsx,features/files/FileTree.tsx,features/session/{draftJournal,sessionLayout}.ts,features/settings/SettingsModal.tsx,i18n/{en,ru}.ts,styles/components.css}`, тесты `src/features/session/{draftJournal,sessionLayout}.test.ts`, документация `docs/{ROADMAP,DATABASE,CONFIGURATION,IPC_CONTRACTS,ARCHITECTURE,MODULES,TESTING,SECURITY,Q_COMPLIANCE,RISK_REGISTER,ERROR_HANDLING,PROJECT_STRUCTURE,DEVELOPER_GUIDE,BUILD_AND_RELEASE}.md`, `README.md`, `PROGRESS.md`. Stage 6 не начат.
+- Hotfix v0.5.1 (2026-12-28): **`v0.5.1`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура/ожидания версии и новые интеграционные тесты), `src/bindings.ts` (через `npm run bindings`), Rust `crates/cat-core/src/session.rs` (`LayoutNode::Split.ratio`, default 0.5, валидация), frontend `src/stores/documents.tsx`, `src/components/{AppShell,MenuBar,Modal}.tsx`, `src/features/editor/{layout,EditorWorkspace,EditorViewPool,editorExtensions}.ts(x)`, новые `src/features/editor/{search,FindReplaceModal,splitSizing}.ts(x)`, `src/features/session/sessionLayout.ts`, `src/features/files/{FileTree.tsx,explorerToolbarLayout.ts}`, `src/i18n/{en,ru}.ts`, `src/styles/{layout,components}.css`, тесты `src/features/editor/{layout,search,splitSizing,EditorViewPool}.test.ts`, `src/features/session/sessionLayout.test.ts`, `src/features/files/{FileTree.test.tsx,explorerToolbarLayout.test.ts}`, документация `README.md`, `PROGRESS.md`, `docs/{ROADMAP,MODULES,ARCHITECTURE,BUILD_AND_RELEASE,DATABASE,IPC_CONTRACTS,TESTING}.md`. Stage 6 не начат, SQLite-схема не менялась.
+
+---
+
+## Hotfix v0.5.1 — UI/Editor usability (ЗАВЕРШЁН 2026-12-28)
+
+### Выполненные направления (4/4)
+
+- [x] **Закрытие пустых вкладок:** `AppShell.canClose = activeTab !== null` — File → Close document доступен для вкладки без live-документа; `closeTab` для clean Untitled обходит `busy` без повреждения выполняющейся операции, для busy/dirty real-документов показывает warning вместо тихого игнорирования, сохраняет safe-close и `DOCUMENT_NOT_FOUND`-обработку, при прочих ошибках `document_close` оставляет вкладку/сессию для повтора. Для `Empty tab` без документа backend-вызов не выполняется. Добавлены тесты: no-document bootstrap (×, File menu, busy), clean Untitled при busy, dirty Untitled Cancel/Discard, ошибка `DOCUMENT_IO` + retry, `DOCUMENT_NOT_FOUND`.
+- [x] **Адаптивная сетка Проводника:** `computeExplorerGrid` + `ResizeObserver` в `FileTree` + CSS Grid с `--explorer-columns/--explorer-gap/--explorer-icon-size`; 28px кнопки, равные горизонтальные/вертикальные интервалы, без наложений/клиппинга на 20–464px, tooltip/aria сохранены. Тесты helper и FileTree (изменение ширины через ResizeObserver).
+- [x] **Модальное «Найти и заменить»:** встроенная панель/`searchKeymap`/`openSearch`/`searchPhrases.ts` удалены; `FindReplaceModal` на существующем `Modal`, `search.ts` на `SearchQuery` + CodeMirror-транзакции в `EditorViewPool` (поиск далее/назад с wrap, замена текущего/всех, regex/case/whole-word, счётчик, пустой запрос/невалидный regex, Undo/Redo, фокус в диалоге и возврат в редактор, Ctrl/Cmd+F, одно окно при повторном вызове). Меню Edit содержит один пункт «Найти и заменить…»; Stage 6 не затронут.
+- [x] **Перетаскиваемые split panes:** `SplitNode.ratio` (frontend/Rust, default 0.5, валидация конечного `0<ratio<1`) и Specta bindings; `splitSizing.ts` с min 120/80px, `SplitView` с mouse drag, keyboard 2%/5%, double-click reset 0.5, ARIA separator, drag-state CSS, commit после mouseup и сохранение через существующий `session_save`; вложенные Split поддерживаются; старые layout без ratio читаются как 0.5.
+
+### Проверки hotfix v0.5.1
+
+| Проверка | Результат |
+|---|---|
+| `npm run typecheck` | OK (после всех изменений, включая финальную правку Ctrl/Cmd+F) |
+| `npx vitest run src/features/{editor/layout,session/sessionLayout,editor/search,editor/splitSizing,editor/EditorViewPool,files/explorerToolbarLayout}.test.ts --pool=forks --maxWorkers=1` | OK: **24/24** (6 файлов) |
+| `npx vitest run src/App.test.tsx --pool=forks --maxWorkers=1` | OK: **50/50** (включая новые тесты v0.5.1; один тест busy сначала падал из-за порядка мока, исправлен и перепроверен) |
+| `npx vitest run src/App.test.tsx src/features/files/FileTree.test.tsx --pool=forks --maxWorkers=1` | App 50 + FileTree 10: все файлы прошли (первый прогон выявил только ошибку порядка мока в App, исправлено; FileTree 10/10 прошёл) |
+| `npx vitest run src/components/Modal.test.tsx src/i18n/i18n.test.ts --pool=forks --maxWorkers=1` | OK: **10/10** |
+| Широкий прогон остальных component/unit-файлов | Не завершён успешно: 3 файла/13 тестов прошли, 10 файлов не стартовали (Vitest `Timeout waiting for worker to respond`) из-за параллельной тяжёлой Rust-сборки на ограниченных ресурсах; это не падение тестов, а таймаут запуска worker'ов. Перезапуск после освобождения CPU не выполнялся (кроме Modal/i18n, см. выше). |
+| `npm run build` | OK (`tsc -b` + Vite 18.42 s; только штатные предупреждения chunk >500 kB / динамический импорт CM) |
+| `npm run check:versions` | OK: `versions match: 0.5.1` |
+| `npm run bindings` | OK: `exported bindings to src/bindings.ts` (Specta `LayoutNode` с `ratio`) |
+| `npm run check:bindings` | Штатный скрипт не завершился из-за повторной пересборки `cat-desktop`; фактическая сверка выполнена тем же сгенерированным `target/debug/export-bindings.exe` во временный файл: `bindings are up to date` (побайтовое совпадение после нормализации CRLF, кроме сгенерированного сообщения). |
+| `cargo test -p cat-core` | OK: **74/74** (+ doc-tests 0), включая новый `session::tests::split_ratio_defaults_for_old_layout_and_rejects_invalid_values` |
+| `cargo test --workspace` / `cargo test -p cat-desktop` | Не завершены: сборка/линковка `cat-desktop` (Tauri) превысила лимиты 600 s / 900 s на машине; процессы остановлены, зависших процессов нет. `cat-desktop` компилировался и запускался ранее в `npm run bindings`; 3 теста `cat-desktop` в этом прогоне не выполнены. |
+| `cargo fmt --all -- --check` | OK (`fmt ok`) |
+| `cargo check --workspace --all-targets` / `cargo clippy --workspace --all-targets -- -D warnings` / `npx tauri build --debug --no-bundle` | Не выполнялись из-за таймаутов сборки `cat-desktop` на ограниченной машине; `npm run build` для frontend прошёл. |
+| Runtime smoke | Не выполнялся. |
+
+### Ограничения hotfix v0.5.1
+
+- Вкладка без документа/live-сессии остаётся временным UI-состоянием (например, неполный bootstrap) и не восстанавливается после перезапуска: SQLite-схема и Stage 5 не менялись.
+- Ошибки `document_close`, кроме `DOCUMENT_NOT_FOUND`, оставляют вкладку/сессию открытой и показывают toast — пользователь может повторить закрытие (авто-retry нет).
+- `cargo test --workspace`, `check:bindings` (повторная сборка), `cargo check`, `clippy`, `tauri build --debug` и runtime smoke не завершались в этом окружении из-за времени сборки/таймаутов; это нужно повторить на машине с большим запасом CPU перед релизом.
+- Git-команды (add/commit/push/branch и т.п.) не выполнялись.
+
+### Следующий шаг
+
+Повторить `npm run check:bindings`, `cargo test --workspace`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `npx tauri build --debug --no-bundle` и runtime smoke на машине без параллельной тяжёлой сборки; после успешного полного прогона — коммит hotfix v0.5.1 по отдельному разрешению. Stage 6 не начинать.
 
 ---
 

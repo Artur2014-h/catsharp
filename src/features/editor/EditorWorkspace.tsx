@@ -9,6 +9,7 @@ import {
   useState,
   type DragEvent,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 
@@ -18,15 +19,27 @@ import { useI18n } from "../../i18n";
 import { LARGE_FILE_BYTES, useDocuments, type DocumentViewState } from "../../stores/documents";
 import { useSettings } from "../../stores/settings";
 import { EditorViewPool } from "./EditorViewPool";
+import { FindReplaceModal } from "./FindReplaceModal";
 import { documentDirectoryHint } from "./documentDisplay";
 import {
+  DEFAULT_SPLIT_RATIO,
   activeTabOfPane,
   listPaneIds,
   type EditorLayoutState,
   type EditorTab,
   type LayoutNode,
   type PaneState,
+  type SplitNode,
 } from "./layout";
+import {
+  SPLIT_KEYBOARD_LARGE_STEP,
+  SPLIT_KEYBOARD_STEP,
+  SPLIT_RESIZER_SIZE,
+  clampRatioForContainer,
+  ratioFromDrag,
+  splitMinPaneSize,
+  stepRatio,
+} from "./splitSizing";
 import {
   LANGUAGE_IDS,
   LANGUAGE_LABEL_KEYS,
@@ -36,8 +49,7 @@ import {
 } from "./languages";
 
 export type EditorWorkspaceHandle = {
-  find: () => boolean;
-  replace: () => boolean;
+  findReplace: () => boolean;
   undo: () => boolean;
   redo: () => boolean;
   format: () => Promise<boolean>;
@@ -433,6 +445,168 @@ function PaneView({
   );
 }
 
+type SplitViewProps = {
+  node: SplitNode;
+  renderChild: (node: LayoutNode) => ReactNode;
+  onRatioChange: (splitId: string, ratio: number) => void;
+};
+
+function SplitView({ node, renderChild, onRatioChange }: SplitViewProps) {
+  const { t } = useI18n();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const [containerSize, setContainerSize] = useState(0);
+  const [dragRatio, setDragRatio] = useState<number | null>(null);
+  const [resizing, setResizing] = useState(false);
+  const minPane = splitMinPaneSize(node.direction);
+
+  useLayoutEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const measure = () => {
+      const rect = element.getBoundingClientRect();
+      const size = node.direction === "row" ? rect.width : rect.height;
+      if (Number.isFinite(size) && size > 0) {
+        setContainerSize((current) => (Math.abs(current - size) > 0.5 ? size : current));
+      }
+    };
+    measure();
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const size = node.direction === "row" ? entry.contentRect.width : entry.contentRect.height;
+        if (Number.isFinite(size) && size > 0) {
+          setContainerSize((current) => (Math.abs(current - size) > 0.5 ? size : current));
+        }
+      });
+      observer.observe(element);
+    }
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [node.direction]);
+
+  useEffect(
+    () => () => {
+      cleanupRef.current?.();
+    },
+    [],
+  );
+
+  const effectiveRatio = dragRatio ?? node.ratio;
+  const shownRatio =
+    containerSize > 0
+      ? clampRatioForContainer(effectiveRatio, containerSize, minPane, SPLIT_RESIZER_SIZE)
+      : effectiveRatio;
+
+  const commitRatio = (ratio: number) => {
+    if (Math.abs(ratio - node.ratio) > 0.0001) onRatioChange(node.id, ratio);
+  };
+
+  const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    cleanupRef.current?.();
+    const element = containerRef.current;
+    if (!element) return;
+    const rect = element.getBoundingClientRect();
+    const size = node.direction === "row" ? rect.width : rect.height;
+    const startPointer = node.direction === "row" ? event.clientX : event.clientY;
+    const startRatio = shownRatio;
+    let latestRatio = startRatio;
+    const onMove = (moveEvent: MouseEvent) => {
+      const pointer = node.direction === "row" ? moveEvent.clientX : moveEvent.clientY;
+      latestRatio = ratioFromDrag(startRatio, startPointer, pointer, size, minPane);
+      setDragRatio(latestRatio);
+    };
+    const cleanup = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      document.body.classList.remove("split-pane-resizing", `split-pane-resizing--${node.direction}`);
+      cleanupRef.current = null;
+    };
+    const onUp = () => {
+      cleanup();
+      setResizing(false);
+      setDragRatio(null);
+      commitRatio(latestRatio);
+    };
+    cleanupRef.current = cleanup;
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    document.body.classList.add("split-pane-resizing", `split-pane-resizing--${node.direction}`);
+    setResizing(true);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? SPLIT_KEYBOARD_LARGE_STEP : SPLIT_KEYBOARD_STEP;
+    let direction = 0;
+    if (node.direction === "row") {
+      if (event.key === "ArrowLeft") direction = -1;
+      else if (event.key === "ArrowRight") direction = 1;
+    } else {
+      if (event.key === "ArrowUp") direction = -1;
+      else if (event.key === "ArrowDown") direction = 1;
+    }
+    if (direction === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const next =
+      containerSize > 0
+        ? stepRatio(shownRatio, direction * step, containerSize, minPane, SPLIT_RESIZER_SIZE)
+        : Math.max(0.05, Math.min(0.95, shownRatio + direction * step));
+    commitRatio(next);
+  };
+
+  const minPercent =
+    containerSize > SPLIT_RESIZER_SIZE
+      ? Math.min(50, Math.round((minPane / (containerSize - SPLIT_RESIZER_SIZE)) * 100))
+      : 5;
+
+  return (
+    <div
+      ref={containerRef}
+      className={`editor-split editor-split--${node.direction}${resizing ? " editor-split--dragging" : ""}`}
+      role="group"
+      data-split-id={node.id}
+    >
+      <div
+        className="editor-split__child editor-split__child--first"
+        data-split-child="first"
+        style={{ flexGrow: shownRatio }}
+      >
+        {renderChild(node.first)}
+      </div>
+      <div
+        className="editor-split__resizer"
+        role="separator"
+        tabIndex={0}
+        aria-orientation={node.direction === "row" ? "vertical" : "horizontal"}
+        aria-label={t("split.resizer.aria")}
+        aria-valuemin={minPercent}
+        aria-valuemax={100 - minPercent}
+        aria-valuenow={Math.round(shownRatio * 100)}
+        title={t("split.resizer.hint")}
+        onMouseDown={handleMouseDown}
+        onDoubleClick={() => commitRatio(DEFAULT_SPLIT_RATIO)}
+        onKeyDown={handleKeyDown}
+      />
+      <div
+        className="editor-split__child editor-split__child--second"
+        data-split-child="second"
+        style={{ flexGrow: 1 - shownRatio }}
+      >
+        {renderChild(node.second)}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Editor area with arbitrary split panes, tabs and one persistent CodeMirror
  * view per open tab. Formatting/find/undo commands are exposed through a ref so
@@ -447,6 +621,8 @@ export const EditorWorkspace = forwardRef<EditorWorkspaceHandle>(function Editor
   const poolRef = useRef<EditorViewPool | null>(null);
   if (!poolRef.current) poolRef.current = new EditorViewPool();
   const pool = poolRef.current;
+  const [findOpen, setFindOpen] = useState(false);
+  const [findSignal, setFindSignal] = useState(0);
 
   useEffect(
     () => () => {
@@ -466,11 +642,32 @@ export const EditorWorkspace = forwardRef<EditorWorkspaceHandle>(function Editor
 
   const activeTabId = activeTabOfPane(documents.layout, documents.layout.activePaneId)?.id ?? null;
 
+  useEffect(() => {
+    if (!activeTabId) setFindOpen(false);
+  }, [activeTabId]);
+
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.key.toLowerCase() !== "f" && event.code !== "KeyF") return;
+      if (!activeTabId || !pool.getView(activeTabId)) return;
+      event.preventDefault();
+      setFindOpen(true);
+      setFindSignal((value) => value + 1);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeTabId, pool]);
+
   useImperativeHandle(
     ref,
     () => ({
-      find: () => (activeTabId ? pool.openSearch(activeTabId, false) : false),
-      replace: () => (activeTabId ? pool.openSearch(activeTabId, true) : false),
+      findReplace: () => {
+        if (!activeTabId || !pool.getView(activeTabId)) return false;
+        setFindOpen(true);
+        setFindSignal((value) => value + 1);
+        return true;
+      },
       undo: () => (activeTabId ? pool.undo(activeTabId) : false),
       redo: () => (activeTabId ? pool.redo(activeTabId) : false),
       format: async () => {
@@ -503,12 +700,28 @@ export const EditorWorkspace = forwardRef<EditorWorkspaceHandle>(function Editor
       );
     }
     return (
-      <div key={node.id} className={`editor-split editor-split--${node.direction}`} role="group">
-        <div className="editor-split__child">{renderNode(node.first)}</div>
-        <div className="editor-split__child">{renderNode(node.second)}</div>
-      </div>
+      <SplitView
+        key={node.id}
+        node={node}
+        renderChild={renderNode}
+        onRatioChange={documents.setSplitRatio}
+      />
     );
   };
 
-  return <div className="editor-workspace">{renderNode(documents.layout.tree)}</div>;
+  return (
+    <>
+      <div className="editor-workspace">{renderNode(documents.layout.tree)}</div>
+      <FindReplaceModal
+        open={findOpen}
+        tabId={activeTabId}
+        pool={pool}
+        focusSignal={findSignal}
+        onClose={() => setFindOpen(false)}
+        restoreFocus={() => {
+          if (activeTabId) pool.focus(activeTabId);
+        }}
+      />
+    </>
+  );
 });

@@ -106,7 +106,7 @@ vi.mock("./services/files", () => ({
 
 const appInfoFixture: AppInfo = {
   name: "cat#",
-  version: "0.5.0",
+  version: "0.5.1",
   identifier: "com.catsharp.desktop",
   settingsSchemaVersion: 1,
   dbSchemaVersion: 2,
@@ -383,7 +383,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Editor" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
     expect(document.querySelector(".cm-editor")).toBeTruthy();
-    expect(await screen.findByText("Version v0.5.0")).toBeTruthy();
+    expect(await screen.findByText("Version v0.5.1")).toBeTruthy();
 
     // Panel visibility is controlled from the View menu only.
     clickViewToggle("Terminal");
@@ -438,7 +438,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Редактор" })).toBeTruthy();
     expect(screen.getByText("Папка не открыта")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Открыть папку…" })).toBeTruthy();
-    expect(await screen.findByText("Версия v0.5.0")).toBeTruthy();
+    expect(await screen.findByText("Версия v0.5.1")).toBeTruthy();
     expect(document.documentElement.lang).toBe("ru");
 
     const saved = mocks.saveSettings.mock.calls[0]?.[0] as Settings;
@@ -449,7 +449,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "О программе cat#" }));
     const dialog = screen.getByRole("dialog", { name: "О программе cat#" });
     expect(dialog.textContent).toContain("Лёгкий текстовый редактор с возможностями минималистичной IDE.");
-    expect(dialog.textContent).toContain("Версия v0.5.0");
+    expect(dialog.textContent).toContain("Версия v0.5.1");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Switch back to English and verify menus/status flip back.
@@ -460,7 +460,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "English" }));
     expect(await screen.findByRole("heading", { name: "Explorer" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
-    expect(await screen.findByText("Version v0.5.0")).toBeTruthy();
+    expect(await screen.findByText("Version v0.5.1")).toBeTruthy();
     expect(document.documentElement.lang).toBe("en");
 
     const secondSave = mocks.saveSettings.mock.calls[1]?.[0] as Settings;
@@ -478,7 +478,7 @@ describe("App Stage 2 shell", () => {
 
     const dialog = screen.getByRole("dialog", { name: "About cat#" });
     expect(dialog.textContent).toContain("A lightweight text editor with minimalist IDE capabilities.");
-    expect(dialog.textContent).toContain("Version v0.5.0");
+    expect(dialog.textContent).toContain("Version v0.5.1");
     expect(document.activeElement).toBe(dialog.querySelector("[data-autofocus]"));
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -1406,7 +1406,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(aboutLogo?.querySelector("path")?.getAttribute("d")).toBe(logoPath);
     expect(dialog.querySelector("img")).toBeNull();
     expect(within(dialog).getByText("cat#")).toBeTruthy();
-    expect(dialog.textContent).toContain("Version v0.5.0");
+    expect(dialog.textContent).toContain("Version v0.5.1");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Both instances inherit the accent color through currentColor, so they
@@ -1428,7 +1428,7 @@ describe("App UI hotfix v0.3.3", () => {
       "About cat#",
     ]);
     expect(within(helpMenu).getAllByRole("separator")).toHaveLength(1);
-    const versionInfo = within(helpMenu).getByText("Version v0.5.0");
+    const versionInfo = within(helpMenu).getByText("Version v0.5.1");
     expect(versionInfo.closest("button")).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
 
@@ -1441,7 +1441,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(within(ruHelp).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "О программе cat#",
     ]);
-    const ruVersion = within(ruHelp).getByText("Версия v0.5.0");
+    const ruVersion = within(ruHelp).getByText("Версия v0.5.1");
     expect(ruVersion.closest("button")).toBeNull();
   });
 
@@ -1751,19 +1751,20 @@ describe("Stage 4 editor documents", () => {
     });
     await waitFor(() => expect(editorView().state.doc.toString()).toBe("alpha beta alpha"));
 
-    clickEditAction("Replace");
-    const searchInput = screen.getByRole("textbox", { name: "Find" });
-    const replaceInput = screen.getByRole("textbox", { name: "Replace" });
+    clickEditAction("Find and Replace…");
+    const findDialog = screen.getByRole("dialog", { name: "Find and Replace" });
+    const searchInput = within(findDialog).getByRole("textbox", { name: "Find" });
+    const replaceInput = within(findDialog).getByRole("textbox", { name: "Replace with" });
     fireEvent.change(searchInput, { target: { value: "alpha" } });
-    fireEvent.keyUp(searchInput, { key: "a", code: "KeyA" });
+    expect(within(findDialog).getByRole("status").textContent).toBe("2 matches");
     fireEvent.change(replaceInput, { target: { value: "gamma" } });
-    fireEvent.keyUp(replaceInput, { key: "a", code: "KeyA" });
-    fireEvent.click(screen.getByRole("button", { name: "replace all" }));
+    fireEvent.click(within(findDialog).getByRole("button", { name: "Replace All" }));
     await waitFor(() => expect(editorView().state.doc.toString()).toBe("gamma beta gamma"));
-    expect(screen.getByRole("button", { name: "replace all" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "close" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "close" }));
-    await waitFor(() => expect(document.querySelector(".cm-search")).toBeNull());
+    expect(within(findDialog).getByRole("button", { name: "Replace All" })).toBeTruthy();
+    expect(within(findDialog).getByRole("button", { name: "Close" })).toBeTruthy();
+    fireEvent.click(within(findDialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.querySelector(".cm-search")).toBeNull();
 
     await openWorkspaceFiles([
       { name: "main.rs", text: "fn main(){println!(\"ok\");}\n" },
@@ -1817,7 +1818,7 @@ describe("Stage 4 editor documents", () => {
   });
 });
 
-describe("Hotfix v0.5.0 empty tabs", () => {
+describe("Hotfix v0.4.1 empty tabs", () => {
   it("closes a clean empty tab without confirmation and shows the empty state after the last tab", async () => {
     await renderAppAndWait();
     await waitForInitialEditor();
@@ -2023,6 +2024,253 @@ describe("Hotfix v0.5.0 empty tabs", () => {
   });
 });
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function bootstrapWithEmptyTab(): Bootstrap_Serialize {
+  const boot = emptyBootstrap();
+  boot.session.tabs = [
+    {
+      tabId: "tab-empty",
+      docId: "doc-ghost",
+      paneId: "pane-1",
+      position: 0,
+      active: true,
+      languageOverride: null,
+      draftId: null,
+    },
+  ];
+  return boot;
+}
+
+describe("Hotfix v0.5.1 empty tab closing", () => {
+  it("shows a tab without document/live session as Empty tab and closes it via x", async () => {
+    mocks.getBootstrap.mockResolvedValueOnce(bootstrapWithEmptyTab());
+    await renderAppAndWait();
+    expect(await screen.findByRole("tab", { name: "Empty tab" })).toBeTruthy();
+    const close = screen.getByRole("button", { name: "Close empty tab" });
+    fireEvent.mouseEnter(close);
+    expect((await screen.findByRole("tooltip")).textContent).toBe("Close empty tab");
+    fireEvent.mouseLeave(close);
+    fireEvent.click(close);
+    await waitFor(() => expect(screen.queryAllByRole("tab")).toHaveLength(0));
+    expect(mocks.closeDocument).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByText("No document open")).toBeTruthy();
+  });
+
+  it("enables File → Close document for an empty tab and closes it", async () => {
+    mocks.getBootstrap.mockResolvedValueOnce(bootstrapWithEmptyTab());
+    await renderAppAndWait();
+    await screen.findByRole("tab", { name: "Empty tab" });
+    await expectFileActionState("Close document", false);
+    clickFileAction("Close document");
+    await waitFor(() => expect(screen.queryAllByRole("tab")).toHaveLength(0));
+    expect(mocks.closeDocument).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByText("No document open")).toBeTruthy();
+  });
+
+  it("closes an empty tab without document while busy without disturbing the operation", async () => {
+    const pending = deferred<DocSummary_Serialize>();
+    mocks.createUntitledDocument.mockReturnValueOnce(pending.promise);
+    mocks.getBootstrap.mockResolvedValueOnce(bootstrapWithEmptyTab());
+    await renderAppAndWait();
+    await screen.findByRole("tab", { name: "Empty tab" });
+    clickFileAction("New File");
+    await waitFor(() => expect(mocks.createUntitledDocument).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Close empty tab" }));
+    await waitFor(() => expect(screen.queryAllByRole("tab")).toHaveLength(0));
+    expect(mocks.closeDocument).not.toHaveBeenCalled();
+    await act(async () => {
+      pending.resolve({ ...untitledFixture, docId: "doc-untitled-2", title: "Untitled 2", displayPath: "Untitled 2" });
+    });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Untitled 2" })).toBeTruthy());
+  });
+
+  it("closes a clean untitled tab while another operation is busy", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    const pending = deferred<DocSummary_Serialize>();
+    mocks.createUntitledDocument.mockReturnValueOnce(pending.promise);
+    clickFileAction("New File");
+    await waitFor(() => expect(mocks.createUntitledDocument).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Close Untitled 1" }));
+    await waitFor(() => expect(screen.queryByRole("tab", { name: "Untitled 1" })).toBeNull());
+    expect(mocks.closeDocument).toHaveBeenCalledWith("doc-untitled-1");
+    await act(async () => {
+      pending.resolve({ ...untitledFixture, docId: "doc-untitled-2", title: "Untitled 2", displayPath: "Untitled 2" });
+    });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Untitled 2" })).toBeTruthy());
+  });
+
+  it("keeps Cancel/Discard for a dirty untitled tab", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    act(() => {
+      editorView().dispatch({ changes: { from: 0, insert: "draft" } });
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /Untitled 1/ }).getAttribute("aria-label")).toContain(
+        "Unsaved changes",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Close Untitled 1" }));
+    let dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("tab", { name: /Untitled 1/ })).toBeTruthy();
+    expect(mocks.closeDocument).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close Untitled 1" }));
+    dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryAllByRole("tab")).toHaveLength(0));
+    expect(mocks.closeDocument).toHaveBeenCalledWith("doc-untitled-1");
+  });
+
+  it("keeps the tab on backend close errors and allows retry; tolerates DOCUMENT_NOT_FOUND", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    mocks.closeDocument.mockRejectedValueOnce({
+      code: "DOCUMENT_IO",
+      kind: "system",
+      params: {},
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Close Untitled 1" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Untitled 1" })).toBeTruthy();
+    expect(screen.queryByText("No document open")).toBeNull();
+
+    mocks.closeDocument.mockRejectedValueOnce({
+      code: "DOCUMENT_NOT_FOUND",
+      kind: "user",
+      params: {},
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Close Untitled 1" }));
+    await waitFor(() => expect(screen.queryAllByRole("tab")).toHaveLength(0));
+    expect(await screen.findByText("No document open")).toBeTruthy();
+  });
+});
+
+describe("Hotfix v0.5.1 find and replace modal", () => {
+  it("navigates, replaces one, keeps focus in the dialog, returns focus on close and supports undo", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    act(() => {
+      editorView().dispatch({ changes: { from: 0, insert: "one two one" } });
+    });
+    await waitFor(() => expect(editorView().state.doc.toString()).toBe("one two one"));
+    clickEditAction("Find and Replace…");
+    let dialog = screen.getByRole("dialog", { name: "Find and Replace" });
+    const next = within(dialog).getByRole("button", { name: "Find Next" }) as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    const findInput = within(dialog).getByRole("textbox", { name: "Find" });
+    const replaceInput = within(dialog).getByRole("textbox", { name: "Replace with" });
+    fireEvent.change(findInput, { target: { value: "one" } });
+    expect(within(dialog).getByRole("status").textContent).toBe("2 matches");
+    fireEvent.click(next);
+    expect(editorView().state.selection.main.from).toBe(0);
+    expect(editorView().state.selection.main.to).toBe(3);
+    fireEvent.click(next);
+    expect(editorView().state.selection.main.from).toBe(8);
+    expect(editorView().state.selection.main.to).toBe(11);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Find Previous" }));
+    expect(editorView().state.selection.main.from).toBe(0);
+    fireEvent.change(replaceInput, { target: { value: "1" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
+    expect(editorView().state.doc.toString()).toBe("1 two one");
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+    await waitFor(() => expect(screen.getAllByRole("dialog", { name: "Find and Replace" })).toHaveLength(1));
+    dialog = screen.getByRole("dialog", { name: "Find and Replace" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement?.closest(".cm-editor")).toBeTruthy());
+    clickEditAction("Undo");
+    await waitFor(() => expect(editorView().state.doc.toString()).toBe("one two one"));
+
+    // Invalid regex shows a localized error and disables actions.
+    clickEditAction("Find and Replace…");
+    dialog = screen.getByRole("dialog", { name: "Find and Replace" });
+    const dialogFind = within(dialog).getByRole("textbox", { name: "Find" });
+    fireEvent.change(dialogFind, { target: { value: "(" } });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Regular expression" }));
+    expect(within(dialog).getByRole("alert").textContent).toBe("Invalid regular expression");
+    expect((within(dialog).getByRole("button", { name: "Replace All" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("disables Find and Replace when no document is active", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    clickFileAction("Close document");
+    await screen.findByText("No document open");
+    openEditMenu();
+    const item = screen.getByRole("menuitem", { name: "Find and Replace…" }) as HTMLButtonElement;
+    expect(item.disabled).toBe(true);
+  });
+});
+
+describe("Hotfix v0.5.1 split pane sizing", () => {
+  it("drags, resizes by keyboard, resets on double click and persists the final ratio", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    clickViewAction("Split Right");
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(2));
+    const split = document.querySelector(".editor-split") as HTMLElement;
+    expect(split).toBeTruthy();
+    split.getBoundingClientRect = () =>
+      ({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 1000,
+        bottom: 600,
+        width: 1000,
+        height: 600,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    const resizer = screen.getByRole("separator", { name: "Resize editor pane" });
+    expect(resizer.getAttribute("aria-orientation")).toBe("vertical");
+    expect(resizer.getAttribute("aria-valuenow")).toBe("50");
+    fireEvent.mouseDown(resizer, { clientX: 500, button: 0 });
+    expect(document.body.classList.contains("split-pane-resizing")).toBe(true);
+    fireEvent.mouseMove(window, { clientX: 650 });
+    await waitFor(() => expect(resizer.getAttribute("aria-valuenow")).toBe("65"));
+    fireEvent.mouseUp(window);
+    expect(document.body.classList.contains("split-pane-resizing")).toBe(false);
+    await waitFor(
+      () => {
+        const latest = mocks.sessionSave.mock.calls.at(-1)?.[0] as
+          | Bootstrap_Serialize["session"]
+          | undefined;
+        expect(latest?.layout.type).toBe("split");
+        if (latest?.layout.type === "split") {
+          expect(latest.layout.ratio).toBeGreaterThan(0.6);
+          expect(latest.layout.ratio).toBeLessThan(0.7);
+        }
+      },
+      { timeout: 4000 },
+    );
+
+    resizer.focus();
+    const before = Number(resizer.getAttribute("aria-valuenow"));
+    fireEvent.keyDown(resizer, { key: "ArrowRight" });
+    await waitFor(() =>
+      expect(Number(resizer.getAttribute("aria-valuenow"))).toBeGreaterThan(before),
+    );
+    fireEvent.doubleClick(resizer);
+    await waitFor(() => expect(resizer.getAttribute("aria-valuenow")).toBe("50"));
+  });
+});
+
 describe("Stage 5 session and settings", () => {
   it("restores layout, tabs, panels, workspace and dirty drafts, then saves the session", async () => {
     const bootstrap = emptyBootstrap();
@@ -2031,6 +2279,7 @@ describe("Stage 5 session and settings", () => {
       layout: {
         type: "split",
         dir: "row",
+        ratio: 0.5,
         a: { type: "pane", paneId: "pane-1" },
         b: { type: "pane", paneId: "pane-2" },
       },
@@ -2124,6 +2373,7 @@ describe("Stage 5 session and settings", () => {
     expect(snapshot.layout).toEqual({
       type: "split",
       dir: "row",
+      ratio: 0.5,
       a: { type: "pane", paneId: "pane-1" },
       b: { type: "pane", paneId: "pane-2" },
     });

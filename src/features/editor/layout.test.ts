@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DEFAULT_SPLIT_RATIO,
   activatePane,
   activateTab,
   activeTabOfPane,
+  clampSplitRatio,
   createInitialLayout,
   findPaneIdForTab,
   findTabIdForDocument,
@@ -12,6 +14,7 @@ import {
   moveTab,
   removePane,
   removeTab,
+  setSplitRatio,
   setTabLanguageOverride,
   splitPane,
   type EditorTab,
@@ -146,5 +149,32 @@ describe("editor layout model", () => {
     expect(activeTabOfPane(state, "pane-2")?.id).toBe("t1");
     const cleared = setTabLanguageOverride(state, "t1", null);
     expect(cleared.tabs["t1"]?.languageOverride).toBeNull();
+  });
+
+  it("stores split ratios, clamps invalid values and updates nested splits independently", () => {
+    let state = createInitialLayout("pane-1");
+    state = splitPane(state, "pane-1", "row", "pane-2", "split-1");
+    expect(state.tree.type).toBe("split");
+    if (state.tree.type === "split") {
+      expect(state.tree.ratio).toBe(DEFAULT_SPLIT_RATIO);
+    }
+    state = splitPane(state, "pane-2", "column", "pane-3", "split-2");
+    state = setSplitRatio(state, "split-1", 0.35);
+    state = setSplitRatio(state, "split-2", 0.7);
+    expect(state.tree.type).toBe("split");
+    if (state.tree.type === "split") {
+      expect(state.tree.ratio).toBe(0.35);
+      expect(state.tree.second.type).toBe("split");
+      if (state.tree.second.type === "split") {
+        expect(state.tree.second.ratio).toBe(0.7);
+      }
+    }
+    expect(setSplitRatio(state, "missing", 0.4)).toBe(state);
+    const low = setSplitRatio(state, "split-1", -2);
+    const high = setSplitRatio(state, "split-1", 4);
+    expect(low.tree.type === "split" ? low.tree.ratio : -1).toBe(0.05);
+    expect(high.tree.type === "split" ? high.tree.ratio : -1).toBe(0.95);
+    expect(clampSplitRatio(Number.NaN)).toBe(0.5);
+    expect(clampSplitRatio(Number.POSITIVE_INFINITY)).toBe(0.5);
   });
 });

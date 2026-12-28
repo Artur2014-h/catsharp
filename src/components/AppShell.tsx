@@ -129,13 +129,13 @@ export function AppShell() {
 
   const versionLabel = appInfo ? `v${appInfo.version}` : null;
 
+  const activeTab = activeTabOfPane(layout, layout.activePaneId);
   const canSave = document !== null && (document.kind === "untitled" || !document.readOnly);
   const canSaveAs = document !== null;
   const canReload = document !== null && document.kind !== "untitled";
-  const canClose = document !== null;
+  const canClose = activeTab !== null;
   const canEdit = document !== null && !document.readOnly;
   const canFind = document !== null;
-  const activeTab = activeTabOfPane(layout, layout.activePaneId);
   const activeLanguage =
     document && activeTab
       ? resolveLanguageId(document.title, activeTab.languageOverride)
@@ -170,11 +170,8 @@ export function AppShell() {
         onRedo={() => {
           editorWorkspaceRef.current?.redo();
         }}
-        onFind={() => {
-          editorWorkspaceRef.current?.find();
-        }}
-        onReplace={() => {
-          editorWorkspaceRef.current?.replace();
+        onFindReplace={() => {
+          editorWorkspaceRef.current?.findReplace();
         }}
         onFormatDocument={() => {
           void editorWorkspaceRef.current?.format();

@@ -19,17 +19,29 @@ export type ModalProps = {
   onClose: () => void;
   children: ReactNode;
   actions?: ReactNode;
+  /** Overrides restoring the previously focused element when the modal closes. */
+  restoreFocus?: (() => void) | undefined;
 };
 
 /**
  * Reusable accessible modal: labelled dialog, Escape/backdrop close, focus move
  * inside on open, Tab focus trap and focus restoration on close.
  */
-export function Modal({ open, title, closeLabel, onClose, children, actions }: ModalProps) {
+export function Modal({
+  open,
+  title,
+  closeLabel,
+  onClose,
+  children,
+  actions,
+  restoreFocus,
+}: ModalProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const restoreFocusRef = useRef(restoreFocus);
+  restoreFocusRef.current = restoreFocus;
   const closeTooltip = useTooltip<HTMLButtonElement>(closeLabel);
 
   useEffect(() => {
@@ -77,7 +89,12 @@ export function Modal({ open, title, closeLabel, onClose, children, actions }: M
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      if (previousFocus?.isConnected) previousFocus.focus();
+      const restore = restoreFocusRef.current;
+      if (restore) {
+        restore();
+      } else if (previousFocus?.isConnected) {
+        previousFocus.focus();
+      }
     };
     // Only `open` should drive the focus lifecycle; the latest callback is
     // read through a ref so parent re-renders do not steal focus mid-edit.

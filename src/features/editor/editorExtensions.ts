@@ -20,7 +20,6 @@ import {
   indentUnit,
   syntaxHighlighting,
 } from "@codemirror/language";
-import { search, searchKeymap } from "@codemirror/search";
 import { EditorState, Prec, type Extension } from "@codemirror/state";
 import {
   drawSelection,
@@ -38,7 +37,6 @@ import type { EditorSettings } from "../../bindings";
 import type { ResolvedLanguage } from "../../i18n";
 import { createCatCompletionSource } from "./completion";
 import type { LanguageId } from "./languages";
-import { editorPhrases } from "./searchPhrases";
 
 /** Theme bridge: all CodeMirror surfaces and panels follow cat# CSS tokens. */
 const catTheme = EditorView.theme({
@@ -72,30 +70,6 @@ const catTheme = EditorView.theme({
     outline: "1px solid var(--color-accent)",
   },
   ".cm-nonmatchingBracket": { color: "var(--color-error)" },
-  ".cm-panels": {
-    backgroundColor: "var(--color-bg-subtle)",
-    color: "var(--color-text)",
-    borderBottom: "1px solid var(--color-border)",
-  },
-  ".cm-panel.cm-search": {
-    padding: "var(--space-1) var(--space-2)",
-    fontFamily: "var(--font-family-ui)",
-    fontSize: "var(--font-size-sm)",
-  },
-  ".cm-textfield": {
-    backgroundColor: "var(--color-bg-surface)",
-    color: "var(--color-text)",
-    border: "1px solid var(--color-border-strong)",
-    borderRadius: "var(--radius-sm)",
-  },
-  ".cm-button": {
-    backgroundImage: "none",
-    backgroundColor: "var(--color-bg-surface)",
-    color: "var(--color-text)",
-    border: "1px solid var(--color-border-strong)",
-    borderRadius: "var(--radius-sm)",
-  },
-  ".cm-button:hover": { backgroundColor: "var(--color-bg-hover)" },
   ".cm-tooltip": {
     backgroundColor: "var(--color-bg-surface)",
     color: "var(--color-text)",
@@ -155,7 +129,6 @@ export const editorBaseExtensions: Extension = [
   dropCursor(),
   highlightSpecialChars(),
   EditorState.allowMultipleSelections.of(true),
-  search({ top: true }),
   catTheme,
   syntaxHighlighting(catHighlightStyle),
 ];
@@ -169,10 +142,10 @@ export function buildSettingsExtension(
   languageId: LanguageId,
   uiLanguage: ResolvedLanguage,
 ): Extension {
+  void uiLanguage;
   const extensions: Extension[] = [
     EditorState.tabSize.of(settings.tabSize),
     indentUnit.of(settings.insertSpaces ? " ".repeat(settings.tabSize) : "\t"),
-    EditorState.phrases.of(editorPhrases(uiLanguage)),
     EditorView.theme({ "&": { fontSize: `${settings.fontSize}px` } }),
   ];
   if (settings.lineNumbers) extensions.push(lineNumbers());
@@ -196,7 +169,6 @@ export function buildSettingsExtension(
   const keyBindings = [
     ...(settings.bracketMatching ? closeBracketsKeymap : []),
     ...defaultKeymap,
-    ...searchKeymap,
     ...historyKeymap,
     ...(settings.completion.enabled ? completionKeymap : []),
     indentWithTab,

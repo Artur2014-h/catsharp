@@ -220,6 +220,23 @@ export const ru: Record<MessageKey, string> = {
 
   "errors.detailsInLog": "Код ошибки: {code}. Подробности — в журнале.",
   "errors.unknown": "Неизвестная ошибка. Подробности — в журнале.",
+  "menu.edit.findReplace": "Найти и заменить…",
+  "documents.closeBusy": "Дождитесь завершения текущей операции, чтобы закрыть вкладку.",
+  "findReplace.title": "Найти и заменить",
+  "findReplace.find": "Найти",
+  "findReplace.replace": "Заменить на",
+  "findReplace.next": "Найти далее",
+  "findReplace.previous": "Найти назад",
+  "findReplace.replaceOne": "Заменить",
+  "findReplace.replaceAll": "Заменить всё",
+  "findReplace.caseSensitive": "Учитывать регистр",
+  "findReplace.regexp": "Регулярное выражение",
+  "findReplace.wholeWord": "Слово целиком",
+  "findReplace.matches": "Совпадений: {count}",
+  "findReplace.noMatches": "Совпадений нет",
+  "findReplace.invalidRegex": "Некорректное регулярное выражение",
+  "split.resizer.aria": "Изменить размер области",
+  "split.resizer.hint": "Перетащите, чтобы изменить размер. Двойной щелчок сбрасывает размер.",
 };
 
 /** Complete, type-checked localization catalogue for every backend error code. */

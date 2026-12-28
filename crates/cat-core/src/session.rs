@@ -72,7 +72,7 @@ pub enum SplitDirection {
 /// Canonical layout tree stored in `ui_state.editor_layout_json` and sent by
 /// the frontend. Split IDs are an in-memory UI detail and are regenerated on
 /// restore.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(
     tag = "type",
     rename_all = "lowercase",
@@ -84,9 +84,15 @@ pub enum LayoutNode {
     },
     Split {
         dir: SplitDirection,
+        #[serde(default = "default_split_ratio")]
+        ratio: f64,
         a: Box<LayoutNode>,
         b: Box<LayoutNode>,
     },
+}
+
+fn default_split_ratio() -> f64 {
+    0.5
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -107,7 +113,7 @@ pub struct TabSnapshot {
     pub draft_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSnapshot {
     pub layout: LayoutNode,
@@ -1516,7 +1522,10 @@ fn validate_layout_tree(node: &LayoutNode) -> Result<Vec<String>, AppError> {
                 }
                 panes.push(pane_id.clone());
             }
-            LayoutNode::Split { a, b, .. } => {
+            LayoutNode::Split { ratio, a, b, .. } => {
+                if !ratio.is_finite() || *ratio <= 0.0 || *ratio >= 1.0 {
+                    return Err(session_invalid("invalid split ratio"));
+                }
                 walk(a, depth + 1, panes, seen)?;
                 walk(b, depth + 1, panes, seen)?;
             }
@@ -2327,8 +2336,10 @@ mod tests {
 
         let layout = LayoutNode::Split {
             dir: SplitDirection::Row,
+            ratio: 0.35,
             a: Box::new(LayoutNode::Split {
                 dir: SplitDirection::Column,
+                ratio: 0.5,
                 a: Box::new(LayoutNode::Pane {
                     pane_id: "pane-left".into(),
                 }),
@@ -2503,6 +2514,7 @@ mod tests {
         let invalid_layout = SessionSnapshot {
             layout: LayoutNode::Split {
                 dir: SplitDirection::Row,
+                ratio: 0.5,
                 a: Box::new(LayoutNode::Pane {
                     pane_id: "p".into(),
                 }),
@@ -2559,5 +2571,86 @@ mod tests {
         );
         // The original valid session was left untouched.
         assert_eq!(fixture.session.state().unwrap().tabs.len(), 1);
+    }
+
+    #[test]
+    fn split_ratio_defaults_for_old_layout_and_rejects_invalid_values() {
+        let old: LayoutNode = serde_json::from_str(
+            r#"{"type":"split","dir":"row","a":{"type":"pane","paneId":"a"},"b":{"type":"pane","paneId":"b"}}"#,
+        )
+        .expect("old layout without ratio must deserialize");
+        assert_eq!(
+            old,
+            LayoutNode::Split {
+                dir: SplitDirection::Row,
+                ratio: 0.5,
+                a: Box::new(LayoutNode::Pane {
+                    pane_id: "a".into()
+                }),
+                b: Box::new(LayoutNode::Pane {
+                    pane_id: "b".into()
+                }),
+            }
+        );
+
+        for bad in [0.0, 1.0, -0.2, 1.5, f64::NAN] {
+            let snapshot = SessionSnapshot {
+                layout: LayoutNode::Split {
+                    dir: SplitDirection::Row,
+                    ratio: bad,
+                    a: Box::new(LayoutNode::Pane {
+                        pane_id: "a".into(),
+                    }),
+                    b: Box::new(LayoutNode::Pane {
+                        pane_id: "b".into(),
+                    }),
+                },
+                panes: vec![
+                    PaneSnapshot {
+                        pane_id: "a".into(),
+                    },
+                    PaneSnapshot {
+                        pane_id: "b".into(),
+                    },
+                ],
+                tabs: Vec::new(),
+                sidebar_visible: true,
+                terminal_visible: false,
+                sidebar_width: 260,
+                active_pane_id: Some("a".into()),
+            };
+            let error = match validate_session_snapshot(&snapshot) {
+                Ok(_) => panic!("ratio {bad} must be rejected"),
+                Err(error) => error,
+            };
+            assert_eq!(error.code, ErrorCode::SessionInvalid);
+        }
+
+        let valid = SessionSnapshot {
+            layout: LayoutNode::Split {
+                dir: SplitDirection::Row,
+                ratio: 0.3,
+                a: Box::new(LayoutNode::Pane {
+                    pane_id: "a".into(),
+                }),
+                b: Box::new(LayoutNode::Pane {
+                    pane_id: "b".into(),
+                }),
+            },
+            panes: vec![
+                PaneSnapshot {
+                    pane_id: "a".into(),
+                },
+                PaneSnapshot {
+                    pane_id: "b".into(),
+                },
+            ],
+            tabs: Vec::new(),
+            sidebar_visible: true,
+            terminal_visible: false,
+            sidebar_width: 260,
+            active_pane_id: Some("a".into()),
+        };
+        assert!(validate_session_snapshot(&valid).is_ok());
     }
 }

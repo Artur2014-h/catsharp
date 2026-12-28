@@ -38,7 +38,8 @@ CREATE TABLE ui_state (
   -- v2:
   sidebar_width INTEGER NOT NULL DEFAULT 260,  -- 200..480, UI clamp
   active_pane_id TEXT
-  -- LayoutNode: {"type":"pane","paneId":"..."} | {"type":"split","dir":"row"|"column","a":...,"b":...}
+  -- LayoutNode: {"type":"pane","paneId":"..."} | {"type":"split","dir":"row"|"column","ratio":0.5,"a":...,"b":...}
+  -- ratio добавлен в hotfix v0.5.1; старые layout без ratio читаются с default 0.5 (валидация 0<ratio<1)
 );
 
 CREATE TABLE workspace_state (

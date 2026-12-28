@@ -356,7 +356,21 @@ export type LanguagePreference = "system" | "ru" | "en";
  *  the frontend. Split IDs are an in-memory UI detail and are regenerated on
  *  restore.
  */
-export type LayoutNode = { type: "pane"; paneId: string } | { type: "split"; dir: SplitDirection; a: LayoutNode; b: LayoutNode };
+export type LayoutNode = LayoutNode_Serialize | LayoutNode_Deserialize;
+
+/**
+ *  Canonical layout tree stored in `ui_state.editor_layout_json` and sent by
+ *  the frontend. Split IDs are an in-memory UI detail and are regenerated on
+ *  restore.
+ */
+export type LayoutNode_Deserialize = { type: "pane"; paneId: string } | { type: "split"; dir: SplitDirection; ratio?: number | null; a: LayoutNode_Deserialize; b: LayoutNode_Deserialize };
+
+/**
+ *  Canonical layout tree stored in `ui_state.editor_layout_json` and sent by
+ *  the frontend. Split IDs are an in-memory UI detail and are regenerated on
+ *  restore.
+ */
+export type LayoutNode_Serialize = { type: "pane"; paneId: string } | { type: "split"; dir: SplitDirection; ratio: number | null; a: LayoutNode_Serialize; b: LayoutNode_Serialize };
 
 export type LineEnding = "lf" | "crlf";
 
@@ -484,7 +498,7 @@ export type SavedDocument = {
 export type SessionSnapshot = SessionSnapshot_Serialize | SessionSnapshot_Deserialize;
 
 export type SessionSnapshot_Deserialize = {
-	layout: LayoutNode,
+	layout: LayoutNode_Deserialize,
 	panes: PaneSnapshot[],
 	tabs: TabSnapshot_Deserialize[],
 	sidebarVisible: boolean,
@@ -494,7 +508,7 @@ export type SessionSnapshot_Deserialize = {
 };
 
 export type SessionSnapshot_Serialize = {
-	layout: LayoutNode,
+	layout: LayoutNode_Serialize,
 	panes: PaneSnapshot[],
 	tabs: TabSnapshot_Serialize[],
 	sidebarVisible: boolean,
@@ -506,7 +520,7 @@ export type SessionSnapshot_Serialize = {
 export type SessionState = SessionState_Serialize | SessionState_Deserialize;
 
 export type SessionState_Deserialize = {
-	layout: LayoutNode,
+	layout: LayoutNode_Deserialize,
 	panes: PaneSnapshot[],
 	tabs: TabSnapshot_Deserialize[],
 	sidebarVisible: boolean,
@@ -517,7 +531,7 @@ export type SessionState_Deserialize = {
 };
 
 export type SessionState_Serialize = {
-	layout: LayoutNode,
+	layout: LayoutNode_Serialize,
 	panes: PaneSnapshot[],
 	tabs: TabSnapshot_Serialize[],
 	sidebarVisible: boolean,
