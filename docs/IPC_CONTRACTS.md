@@ -2,7 +2,7 @@
 
 ## 1. Общие правила
 
-- Frontend вызывает только `invoke` через `src/services/*`; DTO и имена команд генерируются из Rust (`specta` + `tauri-specta`) в `src/bindings.ts`. `npm run check:bindings` падает при расхождении. Stage 4 добавил `src/services/editor.ts::formatDocument`; Stage 5 добавляет `src/services/session.ts` (`bootstrap`, `sessionSave`, `draftBegin/Append/Checkpoint/Read/Delete`) и `importSettings`/`exportSettings` в `src/services/settings.ts`.
+- Frontend вызывает только `invoke` через `src/services/*`; DTO и имена команд генерируются из Rust (`specta` + `tauri-specta`) в `src/bindings.ts`. `npm run check:bindings` падает при расхождении. Stage 4 добавил `src/services/editor.ts::formatDocument`; Stage 5 добавил `src/services/session.ts` (`bootstrap`, `sessionSave`, `draftBegin/Append/Checkpoint/Read/Delete`) и `importSettings`/`exportSettings` в `src/services/settings.ts`. **Команды последующих этапов помечены `Planned — Stage N`; в текущих `src-tauri/src/lib.rs`/`src/bindings.ts` их нет.**
 - Если генерация несовместима с выбранной версией Tauri (проверка на этапе 1), fallback: ручные типы в `src/services/contracts.ts` + Rust-test snapshot-сериализации каждого DTO и exhaustive-проверка. Дублирование контрактов без такого fallback запрещено.
 - Все команды `async` (тяжёлая работа — `spawn_blocking`/рабочие потоки; синхронные команды Tauri выполняются на main thread и запрещены для I/O). Возврат — `Result<T, AppError>`; ошибки не передаются строками.
 - Имена команд — `snake_case`; аргументы/поля DTO — `camelCase` в TS (specta). Версионирование IPC не требуется: frontend и backend в одном бинарнике; версионируются JSON-схемы, БД и update manifest.
@@ -37,20 +37,22 @@ type AppError = {
 
 ### App / Diagnostics
 
-| Команда | Возврат | Назначение |
-|---|---|---|
-| `bootstrap()` | `Bootstrap { app, settings, session, workspace, systemLocale, settingsError, settingsPath }` | Стартовые данные; `session` содержит `SessionState { layout, panes, tabs, sidebarVisible, terminalVisible, sidebarWidth, activePaneId, documents: RestoredDocument[] }`; `RestoredDocument` содержит доверенные метаданные и `missing`; контент clean-документов загружается отдельно `document_load`, dirty — через `draft_read`; `settingsError`/`settingsPath` — предупреждение о повреждённом/будущем `settings.json` |
-| `app_info()` | `AppInfo` | Версия, identifier, схема БД/настроек |
-| `run_diagnostics()` | `DiagnosticsReport` | Проверка модулей/инструментов |
-| `open_log_file()` | `()` | Открыть `logs/cat.log` |
-| `log_frontend(entries)` | `()` | Запись frontend-ошибок/событий (лимит размера) |
-| `open_external_url(url)` | `()` | Whitelist `https`, `http`, `mailto` |
-| `check_update()` | `UpdateCheck` | `UpToDate | Available(info) | NotConfigured`; сетевые ошибки — `UPDATE_CHECK_FAILED` |
-| `close_ready()` | `()` | Frontend завершил flush; backend закрывает окно |
-| `restart_app()` | `()` | Перезапуск после `apply_backup` |
-| `create_backup()` | `Option<String>` | Rust save-диалог; создаёт `.catbackup` настроек и служебной БД (без документов/черновиков/логов) |
+| Команда | Возврат | Назначение | Статус |
+|---|---|---|---|
+| `bootstrap()` | `Bootstrap { app, settings, session, workspace, systemLocale, settingsError, settingsPath }` | Стартовые данные; `session` содержит `SessionState { layout, panes, tabs, sidebarVisible, terminalVisible, sidebarWidth, activePaneId, documents: RestoredDocument[] }`; `RestoredDocument` содержит доверенные метаданные и `missing`; контент clean-документов загружается отдельно `document_load`, dirty — через `draft_read`; `settingsError`/`settingsPath` — предупреждение о повреждённом/будущем `settings.json` | Реализовано (Stage 5) |
+| `app_info()` | `AppInfo` | Версия, identifier, схема БД/настроек | Реализовано (Stage 1/2) |
+| `run_diagnostics()` | `DiagnosticsReport` | Проверка модулей/инструментов | **Planned — Stage 12** |
+| `open_log_file()` | `()` | Открыть `logs/cat.log` | **Planned — Stage 12** |
+| `log_frontend(entries)` | `()` | Запись frontend-ошибок/событий (лимит размера) | **Planned — Stage 12** |
+| `open_external_url(url)` | `()` | Whitelist `https`, `http`, `mailto` | **Planned — Stage 10/12** |
+| `check_update()` | `UpdateCheck` | `UpToDate | Available(info) | NotConfigured`; сетевые ошибки — `UPDATE_CHECK_FAILED` | **Planned — Stage 12** |
+| `close_ready()` | `()` | Frontend завершил flush; backend закрывает окно | Реализовано (Stage 2/5) |
+| `restart_app()` | `()` | Перезапуск после `apply_backup` | **Planned — Stage 12** |
+| `create_backup()` | `Option<String>` | Rust save-диалог; создаёт `.catbackup` настроек и служебной БД (без документов/черновиков/логов) | **Planned — Stage 12** |
 
 ### Workspace / Files / Documents
+
+Статус: реализовано в Stage 3 (уточнения Stage 5 — восстановление/сессия).
 
 | Команда | Аргументы → возврат |
 |---|---|
@@ -116,16 +118,31 @@ type AppError = {
 - `document_save`/`document_save_as` с `draftId` после успешной записи пользовательского файла вызывают `mark_draft_saved`: пишут `saved`-маркер `{sha256,fileId,size,mtimeMs}`, затем удаляют индекс/meta/файлы; ошибка очистки не отменяет сохранение. При старте совпавший с диском `saved`-маркер удаляет черновик, изменённый/отсутствующий файл оставляет черновик восстановимым.
 - `workspace_pick`/`workspace_close` дополнительно обновляют `workspace_state.root_path` в SQLite (путь только из Rust-диалога; renderer его не передаёт). `bootstrap.session.documents[].missing` выставляется при недоступном/подменённом (fileId) файле; сам черновик остаётся доступным через `draft_read`.
 
-### Search
+### Search (Planned — Stage 6)
+
+В Stage 1–5 поиск по проекту не реализован; ниже — согласованный контракт Stage 6. Поиск в документе (модальное окно `FindReplaceModal`) является функцией редактора (Q-19) и отдельных IPC-команд не вводит.
 
 | Команда | Аргументы → возврат |
 |---|---|
-| `search_project(req, onEvent)` | `req = { query, regex, caseSensitive, extensions }`; `onEvent: Channel<SearchEvent>` → `SearchId` (сразу; worker шлёт `batch*`, затем `done`) |
-| `search_cancel(searchId)` | → `()` |
+| `search_project(req, onEvent)` | `req = { query, regex, caseSensitive, extensions }`; `onEvent: Channel<SearchEvent>` → `SearchId` (сразу; worker шлёт `batch*`, затем `done`). Запуск поиска по проекту — существующее имя `search_project` |
+| `search_cancel(searchId)` | → `()` — отмена конкретного поиска |
 
-`SearchEvent = { type:"batch", matches: SearchMatch[] } | { type:"done", status:"completed"|"cancelled"|"failed", reason?: SearchDoneReason, totalMatches, filesScanned, skippedFiles, truncated, elapsedMs } | { type:"error", error: AppError }`. `SearchDoneReason`: `resultLimit | cancelled | io`. Ошибка regex возвращается сразу из `search_project` (`SEARCH_INVALID_REGEX`), не через канал.
+**`SearchId`:** отдельный Rust-тип — newtype-обёртка над `Uuid` (`struct SearchId(Uuid)`), уникальный идентификатор конкретной операции поиска; на IPC/в TypeScript передаётся как строка UUID.
 
-### Git
+**`SearchMatch` (Rust-поля; в TS-биндингах Specta — camelCase):**
+
+| Rust-поле | TS-поле | Назначение |
+|---|---|---|
+| `relative_path` | `relativePath` | относительный путь файла (workspace-relative) |
+| `line_number` | `lineNumber` | номер строки |
+| `line_text` | `lineText` | текст строки |
+| `match_ranges` | `matchRanges` | диапазоны найденных совпадений; смещения задаются в **UTF-16 code units** (индексы JavaScript/React, корректно для русского текста и суррогатных пар) |
+
+Форма элемента внутри `match_ranges` (пары границ/объект диапазона) в исходных требованиях не зафиксирована; при реализации Stage 6 она должна быть определена и внесена в этот контракт до кодирования. Обязательное требование — координаты UTF-16 code units.
+
+`SearchEvent = { type:"batch", matches: SearchMatch[] } | { type:"done", status:"completed"|"cancelled"|"failed", reason?: SearchDoneReason, totalMatches, filesScanned, skippedFiles, truncated, elapsedMs } | { type:"error", error: AppError }`. `SearchDoneReason`: `resultLimit | cancelled | io`. Ошибка regex возвращается сразу из `search_project` (`SEARCH_INVALID_REGEX`), не через канал. Обход файлов — через `ignore::WalkBuilder` (зависимость `ignore` добавляется на Stage 6; `walkdir` параллельно не используется).
+
+### Git (Planned — Stage 8)
 
 | Команда | Аргументы → возврат |
 |---|---|
@@ -144,7 +161,7 @@ type AppError = {
 
 `DiffPair { left: TextBlob|null, right: TextBlob|null }`; лимиты — Diff; `RepoRelPath` валидируется. 
 
-### Terminal
+### Terminal (Planned — Stage 7)
 
 | Команда/канал | Контракт |
 |---|---|
@@ -160,15 +177,15 @@ type AppError = {
 
 ### Settings / Backup / Editor
 
-| Команда | Аргументы → возврат |
-|---|---|
-| `get_settings()` | → `Settings` (при повреждённом/будущем файле — defaults в памяти без перезаписи файла) |
-| `set_settings(settings)` | полная модель → `Settings` (канонизированная); валидация и атомарная запись |
-| `import_settings()` | Rust-диалог → `Option<Settings>` (валидация/миграция и атомарная замена целиком; отмена → `None`) |
-| `export_settings()` | Rust save-диалог → `Option<String>` (отображаемый путь; текущая валидная модель pretty JSON) |
-| `select_backup()` | Rust-диалог, проверка архива → `Option<BackupPreview { token, appVersion, createdAt, includes }>` |
-| `apply_backup(token)` | staged restore + marker; применяется при следующем старте → `()` |
-| `format_document(req)` | `{ docId, text, languageId }` → `FormatResult { text, formatter }`; форматер выбирается по languageId, путь для edition берётся backend'ом из реестра docId |
+| Команда | Аргументы → возврат | Статус |
+|---|---|---|
+| `get_settings()` | → `Settings` (при повреждённом/будущем файле — defaults в памяти без перезаписи файла) | Реализовано (Stage 2/5) |
+| `set_settings(settings)` | полная модель → `Settings` (канонизированная); валидация и атомарная запись | Реализовано (Stage 2/5) |
+| `import_settings()` | Rust-диалог → `Option<Settings>` (валидация/миграция и атомарная замена целиком; отмена → `None`) | Реализовано (Stage 5) |
+| `export_settings()` | Rust save-диалог → `Option<String>` (отображаемый путь; текущая валидная модель pretty JSON) | Реализовано (Stage 5) |
+| `select_backup()` | Rust-диалог, проверка архива → `Option<BackupPreview { token, appVersion, createdAt, includes }>` | **Planned — Stage 12** |
+| `apply_backup(token)` | staged restore + marker; применяется при следующем старте → `()` | **Planned — Stage 12** |
+| `format_document(req)` | `{ docId, text, languageId }` → `FormatResult { text, formatter }`; форматер выбирается по languageId, путь для edition берётся backend'ом из реестра docId | Реализовано (Stage 4) |
 
 ## 5. События
 

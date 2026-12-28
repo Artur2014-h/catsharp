@@ -8,14 +8,14 @@
 | JSON `settings.json` | Пользовательские настройки (CONFIGURATION.md) | Документы, сессии |
 | Файлы `drafts/<id>/` | Snapshot + журнал патчей (несохранённые изменения), meta | Сохранённые документы |
 | Пользовательские файлы | Сами документы | — |
-| `.catbackup` (zip) | Манифест + `settings.json` + согласованный снимок `app.db` | Документы, черновики, логи |
-| `logs/cat.log` | Локальный журнал | Тексты документов/черновиков, ввод терминала |
+| `.catbackup` (zip) — Planned — Stage 12 | Манифест + `settings.json` + согласованный снимок `app.db` | Документы, черновики, логи |
+| `logs/cat.log` — Planned — Stage 12 | Локальный журнал | Тексты документов/черновиков, ввод терминала |
 
-Расположение (через Tauri `app_local_data_dir()`): `%LOCALAPPDATA%\com.catsharp.desktop\` (identifier `com.catsharp.desktop`). Подкаталоги/файлы: `app.db`, `settings.json`, `drafts/`, `logs/cat.log`, `restore/` (staging), `restore-previous/`. Portable-сборка использует то же расположение (не пишет рядом с exe).
+Расположение (через Tauri `app_local_data_dir()`): `%LOCALAPPDATA%\com.catsharp.desktop\` (identifier `com.catsharp.desktop`). В Stage 1–5 используются `app.db`, `settings.json`, `drafts/`; `logs/cat.log`, `restore/` (staging), `restore-previous/` — Planned — Stage 12. Portable-сборка использует то же расположение (не пишет рядом с exe).
 
 ## 2. SQLite
 
-Параметры соединения: `PRAGMA foreign_keys=ON`, `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`. Одно соединение за `Db` (async-обёртка через `spawn_blocking`), поэтому конкурентные записи внутри процесса сериализованы.
+Параметры соединения: `PRAGMA foreign_keys=ON`, `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`. Одно соединение за `Database` под `Mutex<Connection>`; тяжёлые операции команд выполняются через `spawn_blocking`, поэтому конкурентные записи внутри процесса сериализованы.
 
 ### 2.1 Схема (schema v2, `PRAGMA user_version = 2`)
 
@@ -91,11 +91,14 @@ CREATE INDEX idx_recovery_drafts_doc ON recovery_drafts(doc_id);
 
 ### 2.2 Миграции и целостность
 
-- Миграции — встроенные шаги `vN → vN+1`, каждый в отдельной транзакции с обновлением `PRAGMA user_version`. Этап 5: `v0 → v1` (создание таблиц) и `v1 → v2` (`ALTER TABLE ui_state ADD COLUMN sidebar_width ...`, `active_pane_id`); повторное открытие v2 — no-op. Версия выше поддерживаемой отклоняется `DB_SCHEMA_UNSUPPORTED` до изменения pragma/WAL (файл не перезаписывается). Ошибка → откат транзакции SQLite, приложение не открывает UI с частично мигрированной схемой; показывает локализованное сообщение + путь к логу.
+- Миграции — встроенные шаги `vN → vN+1`, каждый в отдельной транзакции с обновлением `PRAGMA user_version`. Этап 5: `v0 → v1` (создание таблиц) и `v1 → v2` (`ALTER TABLE ui_state ADD COLUMN sidebar_width ...`, `active_pane_id`); повторное открытие v2 — no-op. Версия выше поддерживаемой отклоняется `DB_SCHEMA_UNSUPPORTED` до изменения pragma/WAL (файл не перезаписывается). Ошибка миграции откатывает транзакцию SQLite.
+- **Фактическое поведение при ошибке открытия БД (Stage 1–5):** `Database::open` возвращает ошибку (включая `DB_SCHEMA_UNSUPPORTED`) без изменения файла; `AppState::initialize` перехватывает любую такую ошибку, пишет её через `tracing` и **запускает приложение с in-memory БД**, чтобы окно открылось с пустой сессией. Сессия в этом режиме не сохраняется на диск; файл на диске не перезаписывается. Локализованного пользовательского уведомления и файлового журнала пока нет — это Planned — Stage 12 (диагностика/логирование).
 - `PRAGMA integrity_check` при старте не выполняется каждый раз (дорого); выполняется в диагностике и на снимке при backup/restore.
 - WAL/SHM: штатные sidecar-файлы; прямое копирование `app.db` без SQLite Backup API запрещено.
 
-### 2.3 Backup (`create_backup`, `.catbackup`)
+### 2.3 Backup (`create_backup`, `.catbackup`) — Planned — Stage 12
+
+> Формат и алгоритм ниже — проектная спецификация Stage 12; в Stage 1–5 команда, `backup.rs` и архивы `.catbackup` не реализованы.
 
 1. SQLite **Online Backup API** (`rusqlite::backup`) создаёт согласованную копию во временный файл вне `app.db` (WAL учитывается API; итог — один самодостаточный файл, `journal_mode=DELETE`, без `-wal`/`-shm`).
 2. К снимку: `PRAGMA integrity_check` = `ok` и `user_version` поддерживается.
@@ -103,7 +106,9 @@ CREATE INDEX idx_recovery_drafts_doc ON recovery_drafts(doc_id);
 4. Zip пишется во временный файл: `manifest.json` (`format:"cat-backup"`, `formatVersion:1`, `appVersion`, `createdAt`, `includes:["settings","database"]`, `sha256` каждого вложения), `settings.json`, `app.db`. Затем временный файл атомарно переименовывается в выбранный путь.
 5. UI и манифест явно сообщают: **«Резервная копия настроек и служебных данных cat#. Документы пользователя, несохранённые черновики и логи не включаются.»** Резервирование пользовательских файлов — только вручную средствами ОС; приложение не создаёт ложного впечатления, что документы сохранены в архив.
 
-### 2.4 Restore: двухфазный, только при закрытой БД
+### 2.4 Restore: двухфазный, только при закрытой БД (Planned — Stage 12)
+
+> Описанный ниже `select_backup`/`apply_backup`/restore-маркер и каталоги `restore/`/`restore-previous/` в Stage 1–5 не реализованы.
 
 Во время работы приложения `app.db`, `-wal`, `-shm` не заменяются.
 
@@ -164,7 +169,7 @@ Backend читает `meta.json` (при повреждении — ищет н�
 ## 4. JSON: настройки, манифесты, превью
 
 - `settings.json` — схема и дефолты в CONFIGURATION.md; валидация/миграции в `cat-core/settings`; при повреждении файл не перезаписывается (см. MODULES.md).
-- `manifest.json` backup и update manifest версионируются (`schemaVersion`/`formatVersion`); неизвестная/более новая версия отклоняется с `*_SCHEMA_UNSUPPORTED`/`UPDATE_INVALID_RESPONSE`.
+- `manifest.json` backup и update manifest (Planned — Stage 12) версионируются (`schemaVersion`/`formatVersion`); неизвестная/более новая версия отклоняется с `*_SCHEMA_UNSUPPORTED`/`UPDATE_INVALID_RESPONSE`.
 - Update manifest и backup не содержат пользовательских данных.
 
 ## 5. Восстановление окна

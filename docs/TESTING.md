@@ -7,9 +7,9 @@
 | Уровень | Инструменты | Что покрывает |
 |---|---|---|
 | Rust unit | `cargo test`, `tempfile` | path-валидация, WinFs на временных каталогах, декодирование/штампы, черновики, настройки/миграции, SQLite-миграции, парсеры Git, ProcessRunner, formatters (fake executables), updates (mock fetcher), diagnostics |
-| Rust integration | `cargo test` (tests/), временные каталоги/репозитории | сценарии «workspace → документ → dirty → save/conflict», backup/restore с перезапуском-симуляцией, журнал черновиков с обрывом, поиск/отмена, Git staging/commit/history/diff, restore marker |
+| Rust integration | `cargo test` (сейчас inline-модули `#[cfg(test)]` в `crates/*/src`; отдельного каталога `tests/` нет), временные каталоги/репозитории | сценарии «workspace → документ → dirty → save/conflict», backup/restore с перезапуском-симуляцией (Planned — Stage 12), журнал черновиков с обрывом, поиск/отмена (Planned — Stage 6), Git staging/commit/history/diff (Planned — Stage 8), restore marker (Planned — Stage 12) |
 | Tauri IPC | `tauri::test` (mock runtime) + сервисные тесты | сериализация `AppError`, allowlist команд/capability, отсутствие абсолютных путей в аргументах, reject неизвестной команды, размеры payload |
-| Frontend unit/component | Vitest + jsdom + React Testing Library | stores, panes/tabs, keybindings, file tree, settings, errors mapping RU/EN, Markdown sanitize, DiffView, terminal channel mock, session/draft queue |
+| Frontend unit/component | Vitest + jsdom + React Testing Library | stores, panes/tabs, file tree, settings, errors mapping RU/EN, session/draft queue; keybindings/DiffView/Markdown sanitize/terminal channel mock — Planned — Stage 6–10 |
 | Contract checks | `npm run check:bindings`, typecheck | Rust↔TS DTO, exhaustive `ErrorCode`→i18n, отсутствие ручных дублей |
 | Build Verification | скрипты | typecheck, eslint/rustfmt/clippy (если приняты), unit/component, `vite build`, MSI/portable, self-test, PE-версия, SHA-256 |
 
@@ -32,18 +32,18 @@
 - Сессия: произвольное дерево panes (3+ области, вложенные split), порядок/активные вкладки (всегда горизонтальные; legacy `tabs.vertical=true` игнорируется), язык вкладки, восстановление после рестарта; повреждённый layout → fallback без падения; несуществующий документ/файл → missing, черновик доступен.
 - Автосохранение: включено/выключено, интервал, конфликт останавливает автосохранение; untitled не пишется в файл.
 
-### SQLite и backup/restore
+### SQLite и backup/restore (SQLite — Stage 2/5; backup/restore — Planned — Stage 12)
 - Миграции с v1-фикстурами, повторный запуск, будущая версия → отказ без записи.
 - Backup при активных записях (WAL): снимок открывается отдельно, `integrity_check=ok`; в архиве нет документов/черновиков/логов; манифест и excludes корректны; zip-slip/подменённые checksums/слишком большой файл отклоняются.
 - Restore: staged не меняет рабочую БД до рестарта; при рестарте старые `app.db`, `-wal`, `-shm`, настройки и черновики переносятся в `restore-previous/`; восстановленная БД открывается; черновики не удаляются; повреждённый staging → текущие данные не тронуты; ошибка после swap → фиксируется, предыдущие файлы доступны.
 - Повреждённый `settings.json`, `schemaVersion > CURRENT`, неизвестные поля, невалидные chord'ы, ошибка записи temp.
 
-### Поиск
+### Поиск (поиск в документе — Stage 4/v0.5.1; поиск по проекту — Planned — Stage 6)
 - Корректность literal/regex/case/extensions, кириллица, несколько совпадений в строке/файле; `.git`/reparse/бинарные/>4 МиБ пропускаются и учитываются в `skippedFiles`; лимит 1000 → `truncated`.
 - Отмена на большом дереве (10k+ файлов генерируется в temp) — быстрое завершение, события не приходят после `done`; UI-поток не блокируется (тест очереди канала).
 - Ошибка regex до запуска; файл изменился/исчез во время поиска — не падение.
 
-### Git
+### Git (Planned — Stage 8)
 - Временные репозитории: `status --porcelain=v2` (branch/ahead/behind, staged/unstaged/untracked/conflict/rename), repo root выше workspace; submodule/worktree `.git`-файл.
 - stage/unstage/commit (включая сообщение с ведущим `-`, Unicode), checkout, history-пагинация, diff working/staged/commit (added/deleted/renamed/binary/limit).
 - Отказ: не репозиторий, git отсутствует, invalid path/ref, no upstream, конфликт pull; таймаут/отмена убивает дерево процессов; вывод ограничен.
@@ -56,9 +56,10 @@
 - ProcessRunner: одновременное чтение stdout/stderr без deadlock; kill дерева (дочерний процесс, порождённый инструментом) при отмене/таймауте.
 
 ### Сессия, черновики и настройки (Stage 5)
-- **Реализация Stage 5:** Rust `cat-core/src/session.rs` — 9 тестов: CRC32C + Unicode/суррогатные UTF-16 патчи и roundtrip snapshot+patches (плюс проверка отсутствия текста черновика в SQLite), обрыв журнала (неполный кадр, битый CRC, пропуск seq, мусор в хвосте) с восстановлением до последнего валидного кадра, атомарный checkpoint с ошибкой записи нового snapshot (старое meta поколение и файлы целы, затем успешный перевод и удаление старых файлов, `DRAFT_GENERATION_STALE`), fallback при повреждённом `meta.json` на наибольший валидный snapshot, `draft_delete`/`saved`-маркер (совпавший файл удаляет черновик при старте; изменённый файл сохраняет черновик), roundtrip сессии с 3 панелями/вложенным split/порядком и активными вкладками/языком/`draftId`/`sidebarWidth`/видимостью панелей/активной областью/workspace/`missing`-файлом, fallback повреждённого layout и отклонение невалидных снимков (`SESSION_INVALID`) без изменения БД. `db.rs` — миграция v1-фикстуры в v2 с сохранением окна/новых колонок и повторный запуск, отказ будущей версии без записи; `settings.rs` — unversioned/v0 миграция, future-schema блокировка сохранения/импорта, import/export roundtrip, явное перезаписывание повреждённого файла. Frontend `draftJournal.test.ts` (9): UTF-16 патчи/суррогатные пары/невалидные offsets, очередь при pending `draft_begin` и строгая последовательность seq, idle/threshold checkpoint, восстановление обрезанного журнала с обязательным checkpoint перед append, discard с `DRAFT_NOT_FOUND`, protect при сбое begin. `sessionLayout.test.ts` (4): каноническая сериализация/восстановление split-дерева, панелей, вкладок, draftId и fallback активной области. `App.test.tsx` (+4): восстановление сессии/workspace/dirty-черновика/панелей/ширины и сохранение снимка; предупреждение о `settings.json`, импорт/экспорт и модальные настройки; автосохранение только файлов с путём, пауза после конфликта; flush checkpoint+session перед `close_ready`. Итого Rust: **76/76** (`cat-core` 73, `cat-desktop` 3); frontend: **18 файлов, 130 тестов** (113 + 9 + 4 + 4; точный итог — в `PROGRESS.md`).
+- **Реализация Stage 5:** Rust `crates/cat-core/src/session.rs` — **8 тестов** (включая `split_ratio`, добавленный в v0.5.1): CRC32C + Unicode/суррогатные UTF-16 патчи и roundtrip snapshot+patches (плюс проверка отсутствия текста черновика в SQLite), обрыв журнала (неполный кадр, битый CRC, пропуск seq, мусор в хвосте) с восстановлением до последнего валидного кадра, атомарный checkpoint с ошибкой записи нового snapshot (старое meta поколение и файлы целы, затем успешный перевод и удаление старых файлов, `DRAFT_GENERATION_STALE`), fallback при повреждённом `meta.json` на наибольший валидный snapshot, `draft_delete`/`saved`-маркер (совпавший файл удаляет черновик при старте; изменённый файл сохраняет черновик), roundtrip сессии с 3 панелями/вложенным split/порядком и активными вкладками/языком/`draftId`/`sidebarWidth`/видимостью панелей/активной областью/workspace/`missing`-файлом, fallback повреждённого layout и отклонение невалидных снимков (`SESSION_INVALID`) без изменения БД. `db.rs` — миграция v1-фикстуры в v2 с сохранением окна/новых колонок и повторный запуск, отказ будущей версии без записи; `settings.rs` — unversioned/v0 миграция, future-schema блокировка сохранения/импорта, import/export roundtrip, явное перезаписывание повреждённого файла. Frontend `draftJournal.test.ts` (9): UTF-16 патчи/суррогатные пары/невалидные offsets, очередь при pending `draft_begin` и строгая последовательность seq, idle/threshold checkpoint, восстановление обрезанного журнала с обязательным checkpoint перед append, discard с `DRAFT_NOT_FOUND`, protect при сбое begin. `sessionLayout.test.ts` (5): каноническая сериализация/восстановление split-дерева, панелей, вкладок, draftId, fallback активной области и `ratio`. `App.test.tsx` (текущий файл — 55 тестов, включая Stage 5/v0.5.1/v0.5.2): восстановление сессии/workspace/dirty-черновика/панелей/ширины и сохранение снимка; предупреждение о `settings.json`, импорт/экспорт и модальные настройки; автосохранение только файлов с путём, пауза после конфликта; flush checkpoint+session перед `close_ready`; горизонтальные разделы настроек, перенос темы/языка, legacy `tabs.vertical`, кнопка закрытия пустой вкладки.
+- **Текущее состояние тестов (статический подсчёт по рабочему дереву v0.5.2):** Rust — **77** `#[test]` (`cat-core` 74: 8 в `session.rs` + остальные; `cat-desktop` 3). Frontend — **22 тестовых файла, 155 тест‑кейсов** (`it(`/`test(`). **Это количество обнаруженных тестов, а не количество успешно пройденных в v0.5.2.** Последний полный прогон Stage 5 (v0.5.0): Rust 76/76 (`cat-core` 73, `cat-desktop` 3), frontend 18 файлов/130 тестов. В v0.5.1 полный frontend‑прогон не завершился (таймауты worker'ов), `cargo test --workspace` не завершился (таймаут сборки `cat-desktop`), в v0.5.2 выполнены только целевые прогоны: `App.test.tsx` + `styleTokens.test.ts` — 58/58 и `i18n.test.ts` + `Modal.test.tsx` — 10/10, typecheck, build, `check:versions`; `cargo test -p cat-core` — 74/74 (v0.5.1). Полный прогон v0.5.2 **не выполнялся** — см. `PROGRESS.md:59-78,100-109`. Отдельного каталога `tests/` в репозитории нет.
 
-### Терминал
+### Терминал (Planned — Stage 7)
 - Моки PTY: байты доходят по каналу в порядке, exit-канал закрывается; resize/write/close валидируют ID; повторное открытие → `TERMINAL_ALREADY_OPEN`; cwd не существует → ошибка.
 - Ручной smoke: PowerShell и CMD, Unicode, Ctrl+C, длинный вывод, закрытие окна без осиротевших процессов.
 
@@ -66,10 +67,10 @@
 - IPC/security: компоненты не импортируют `invoke` (lint), нет `eval`/`dangerouslySetInnerHTML`/remote URL; CSP-заголовок проверяется в собранном приложении.
 - Ошибки: каждый `ErrorCode` имеет RU/EN; system-ошибка не показывает технические детали; toast/диалоги локализованы.
 - Editor: выбор языка по расширению (включая `.c`/`.h`→`c`, `.hpp`→`cpp`, ручной override), completion вкл/выкл/задержка, lightweight-профиль > порога, undo/redo без лимита шагов (проверка на большом числе операций), split/merge panes.
-- Markdown: sanitize, ссылки whitelist, asset URL; DiffView read-only/лимиты; темы/системная тема; keybinding-конфликты.
+- Markdown: sanitize, ссылки whitelist, asset URL (Planned — Stage 10); DiffView read-only/лимиты (Planned — Stage 9); темы/системная тема; keybinding-конфликты (Q-22, реализация не назначена).
 
-### Build Verification
-`npm run verify` (typecheck + frontend tests + cargo test + check:bindings) и `verify-build` на артефактах (BUILD_AND_RELEASE.md §5). Ручная проверка MSI на чистой Windows 10/11 и WebView2 отсутствующей/устаревшей — перед релизом.
+### Build Verification (финальная — Planned — Stage 15)
+В текущем `package.json` есть `npm run verify:stage1` (typecheck + `npm run test` + build + `check:bindings` + `check:versions` + `check:rust` + `test:rust` + `fmt:rust`); команды `npm run verify` и `verify-build` пока отсутствуют (`verify-build`, MSI/portable и `--self-test` — Planned — Stage 15, см. BUILD_AND_RELEASE.md §5). Ручная проверка MSI на чистой Windows 10/11 и WebView2 отсутствующей/устаревшей — перед релизом.
 
 ## 3. Приоритеты и минимальные требования
 

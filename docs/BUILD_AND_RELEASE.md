@@ -17,26 +17,28 @@
 - `npm run tauri dev` (Vite dev server + debug Rust + devtools). Dev CSP может отличаться от production; release CSP проверяется отдельно.
 - Debug использует тот же identifier; для изоляции данных dev допускается отдельный identifier/каталог (решение этапа 1, не влияет на продукт).
 
-## 4. Release
+## 4. Release (подготовка MSI/portable и финальная упаковка — Planned — Stage 15)
 
-1. `npm run check:versions` — версии в `package.json`, `Cargo.toml` (workspace/пакет), `tauri.conf.json` совпадают (semver без ведущего `v`). Значение обновляется синхронно в трёх файлах (и `package-lock.json`); release не собирается при расхождении.
-2. `npm run build` — `tsc --noEmit` + Vite production bundle.
-3. `npm run check:bindings` — `src/bindings.ts` соответствует Rust-контрактам.
-4. `npm run tauri build`:
-   - **MSI (Windows Installer)** — `bundle.targets: ["msi"]`; per-user установка без admin (настройка WiX по умолчанию/явная), `upgradeCode` фиксируется в `tauri.conf.json` и не меняется между версиями; язык установщика — `en-US` (язык мастера установщика определяется MSI/ОС; это системный UI).
+**Фактически в Stage 1–5 / v0.5.2:** версия согласована в `package.json`, `Cargo.lock`/`Cargo.toml`, `tauri.conf.json`, `package-lock.json`; работают `npm run check:versions` и `npm run check:bindings`; `npm run build` = `tsc -b && vite build`; `bundle.active=false`; debug-сборка и runtime smoke выполнялись на Stage 5. MSI, portable, release-скрипты, `verify-build`, `--self-test` ещё **не реализованы**.
+
+1. `npm run check:versions` — проверяет **три источника**: `package.json`, `Cargo.toml [workspace.package]` и `src-tauri/tauri.conf.json` (semver без ведущего `v`). `Cargo.lock` и `package-lock.json` этим скриптом **не проверяются**; их версии синхронизируются отдельно (Cargo/npm). Release не собирается при расхождении.
+2. `npm run build` — **`tsc -b && vite build`** (production bundle; `typecheck` — `tsc -b --pretty false`).
+3. `npm run check:bindings` — `src/bindings.ts` соответствует Rust-контрактам (запускает `cargo run -p cat-desktop --bin export-bindings`).
+4. `npm run tauri build` (Planned — Stage 15):
+   - **MSI (Windows Installer)** — `bundle.targets: ["msi"]` (в текущем `tauri.conf.json` ещё не настроено, `bundle.active=false`); per-user установка без admin (настройка WiX по умолчанию/явная), `upgradeCode` фиксируется в `tauri.conf.json` и не меняется между версиями; язык установщика — `en-US` (язык мастера установщика определяется MSI/ОС; это системный UI).
    - WebView2: `webviewInstallMode = downloadBootstrapper` по умолчанию; при отсутствии Runtime установщик загрузит bootstrapper (нужен интернет) — фиксируется в README. Offline runtime не входит в v1.
    - **Portable zip** — `catsharp.exe` + `README-portable.txt` (требования: Windows 10/11 x64 + WebView2 Evergreen). Собирается из release exe; portable не устанавливает Runtime и не пишет данные рядом с exe.
-5. Артефакты копируются скриптом в `dist/release/<version>/` с `SHA256SUMS.txt`; `dist/` в `.gitignore`.
+5. Артефакты копируются скриптом в `dist/release/<version>/` с `SHA256SUMS.txt`; `dist/` в `.gitignore` (Planned — Stage 15; скрипты `build-msi`/`build-portable` пока отсутствуют в `scripts/`).
 
-## 5. Проверка собранных версий (Build Verification)
+## 5. Проверка собранных версий (Build Verification — Planned — Stage 15)
 
-- `verify-build` проверяет: наличие MSI/portable zip, PE-версию `catsharp.exe` (`VersionInfo`), совпадение версии с `package.json`, запуск `catsharp.exe --self-test --report <temp>` из распакованного portable (без показа окна: инициализация путей/БД/настроек/версий, проверка WebView2/инструментов, запись JSON-отчёта, exit 0/1), SHA-256 всех артефактов, отсутствие в dist лишних файлов.
+- `verify-build` (в `package.json`/`scripts/` пока отсутствует) проверяет: наличие MSI/portable zip, PE-версию `catsharp.exe` (`VersionInfo`), совпадение версии с `package.json`, запуск `catsharp.exe --self-test --report <temp>` из распакованного portable (без показа окна: инициализация путей/БД/настроек/версий, проверка WebView2/инструментов, запись JSON-отчёта, exit 0/1), SHA-256 всех артефактов, отсутствие в dist лишних файлов.
 - Ручная проверка перед релизом: установка MSI на чистую Windows 10/11 (или VM), запуск, обновление поверх предыдущей версии (тот же upgradeCode), удаление; запуск portable на машине с/без WebView2; smoke-сценарий редактора/файлов/Git/терминала.
-- Автоматизированного полноценного CI/CD, подписи кода и авто-публикации нет (Q-34). Скрипты запускаются локально.
+- Автоматизированного полноценного CI/CD, подписи кода и авто-публикации нет (Q-34). Скрипты запускаются локально; обязательные CI/CD и автоматическая публикация не добавляются.
 
 ## 6. Версия и каналы
 
-**Канонический формат и хранение.** В `package.json`, `Cargo.toml`, `tauri.conf.json`, `Cargo.lock`, `package-lock.json` и MSI/PE-метаданных хранится semver **без ведущего `v`** (`0.5.2`). Публичный тег, отображаемая версия и имя релиза используют префикс `v` (`v0.5.2`). Соответствие обеспечивает `npm run check:versions`.
+**Канонический формат и хранение.** В `package.json`, `Cargo.toml [workspace.package]`, `tauri.conf.json`, `Cargo.lock`, `package-lock.json` и (в будущем) MSI/PE-метаданных хранится semver **без ведущего `v`** (`0.5.2`). Публичный тег, отображаемая версия и имя релиза используют префикс `v` (`v0.5.2`). `npm run check:versions` проверяет `package.json`, `Cargo.toml [workspace.package]` и `tauri.conf.json`; `Cargo.lock` и `package-lock.json` нужно синхронизировать отдельно (Cargo/npm) — скрипт их не проверяет.
 
 **Pre-release (до первого стабильного релиза).** Формат `v0.{stage}.{hotfix}`:
 
@@ -58,15 +60,15 @@
 
 **Прочее.** MSI version выводится из semver (major/minor ≤255, patch ≤65535 — ограничение MSI учитывается при bump). Отображение версии: «О программе»/строка состояния/диагностика/`--version`/self-test с префиксом `v`. Каналов обновлений и downgrade-логики нет.
 
-## 7. Обновления (Q-29)
+## 7. Обновления (Q-29) — Planned — Stage 12
 
-- Приложение не устанавливает обновления. `check_update` читает статический HTTPS manifest (схема — DATABASE.md) и предлагает скачать новую версию через браузер.
-- URL manifest задаётся compile-time (`UPDATE_MANIFEST_URL`); до предоставления URL релизный чек-лист фиксирует `NotConfigured`. Хостинг manifest/установщиков и URL — открытый вопрос к релизу, не блокирует разработку.
-- Подпись кода и manifest не обязательны; SHA-256 установщика публикуется рядом для ручной проверки.
+- В Stage 1–5 `check_update`/`open_external_url` и проверка обновлений отсутствуют. Приложение не устанавливает обновления. `check_update` читает статический HTTPS manifest (схема — DATABASE.md) и предлагает скачать новую версию через браузер.
+- URL manifest задаётся compile-time (`UPDATE_MANIFEST_URL`); до предоставления URL релизный чек-лист фиксирует `NotConfigured`. Хостинг manifest/установщиков и URL — открытый вопрос D-02 (Stage 12/15), не блокирует разработку.
+- Подпись кода и manifest не обязательны; SHA-256 установщика публикуется рядом для ручной проверки. Обязательные CI/CD и автоматическая публикация не предусмотрены.
 
 ## 8. Ресурсы и упаковка
 
 - Frontend встраивается Tauri (`frontendDist: ../dist`), отдельных runtime-файлов не требуется.
-- Rust backend и frontend — один exe; внешние инструменты (git, formatters, WebView2) не поставляются, обнаруживаются в системе.
+- Rust backend и frontend — один exe; внешние инструменты (git — Planned Stage 8, formatters — Stage 4, WebView2) в поставку не входят, обнаруживаются в системе.
 - Release-профиль: LTO, strip, opt-level по результатам замеров; без паники при штатных ошибках (panic hook + лог).
 - Лицензии/уведомления зависимостей — по необходимости при публикации; не влияет на архитектуру.
