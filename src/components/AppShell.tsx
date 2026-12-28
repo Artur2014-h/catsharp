@@ -7,6 +7,7 @@ import { canFormatLanguage, resolveLanguageId } from "../features/editor/languag
 import { FileTree } from "../features/files/FileTree";
 import { ProjectSearchModal } from "../features/search/ProjectSearchModal";
 import { SettingsModal } from "../features/settings/SettingsModal";
+import { TerminalPanel } from "../features/terminal/TerminalPanel";
 import { useI18n } from "../i18n";
 import { getAppInfo } from "../services/app";
 import { toAppError } from "../services/errors";
@@ -225,16 +226,7 @@ export function AppShell() {
           <EditorWorkspace ref={editorWorkspaceRef} />
         </main>
 
-        {terminalVisible ? (
-          <section className="terminal-panel" aria-label={t("terminal.title")}>
-            <div className="panel-header">
-              <h2 className="panel-title">{t("terminal.title")}</h2>
-            </div>
-            <div className="panel-placeholder">
-              <p>{t("terminal.placeholder")}</p>
-            </div>
-          </section>
-        ) : null}
+        <TerminalPanel visible={terminalVisible} />
       </div>
 
       <StatusBar version={versionLabel} />

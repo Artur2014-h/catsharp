@@ -161,7 +161,16 @@ export const en = {
   "discard.cancel": "Cancel",
 
   "terminal.title": "Terminal",
-  "terminal.placeholder": "The integrated terminal will be available in a future version.",
+  "terminal.starting": "Starting terminal…",
+  "terminal.running": "Running",
+  "terminal.exited": "Terminal exited.",
+  "terminal.exitedCode": "Exited with code {code}",
+  "terminal.closed": "Terminal stopped.",
+  "terminal.failed": "Terminal failed.",
+  "terminal.stop": "Stop",
+  "terminal.new": "New terminal",
+  "terminal.sessionAria": "Terminal session",
+  "terminal.cwd": "Working directory: {path}",
 
   "status.ready": "Ready",
   "status.version": "Version {version}",
@@ -315,4 +324,10 @@ export const enErrors: Record<ErrorCode, string> = {
   SEARCH_INVALID_REGEX: "Invalid regular expression.",
   SEARCH_NOT_FOUND: "The search is no longer active.",
   SEARCH_IO: "The project search could not be completed. Details are in the log.",
+  TERMINAL_ALREADY_OPEN: "A terminal session is already open.",
+  TERMINAL_NOT_FOUND: "The terminal session is no longer active.",
+  TERMINAL_SPAWN_FAILED: "The terminal shell could not be started.",
+  INVALID_TERMINAL_SIZE: "The terminal size is invalid.",
+  INVALID_WORKING_DIRECTORY: "The terminal working directory is invalid or unavailable.",
+  TERMINAL_IO: "The terminal operation failed. Details are in the log.",
 };

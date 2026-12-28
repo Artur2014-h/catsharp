@@ -55,6 +55,11 @@ const mocks = vi.hoisted(() => ({
   formatDocument: vi.fn(),
   startProjectSearch: vi.fn(),
   cancelProjectSearch: vi.fn(),
+  openTerminal: vi.fn(),
+  writeTerminal: vi.fn(),
+  resizeTerminal: vi.fn(),
+  closeTerminal: vi.fn(),
+  createXtermEmulator: vi.fn(),
 }));
 
 vi.mock("./services/settings", () => ({
@@ -86,6 +91,15 @@ vi.mock("./services/search", () => ({
   startProjectSearch: mocks.startProjectSearch,
   cancelProjectSearch: mocks.cancelProjectSearch,
 }));
+vi.mock("./services/terminal", () => ({
+  openTerminal: mocks.openTerminal,
+  writeTerminal: mocks.writeTerminal,
+  resizeTerminal: mocks.resizeTerminal,
+  closeTerminal: mocks.closeTerminal,
+}));
+vi.mock("./features/terminal/xtermEmulator", () => ({
+  createXtermEmulator: mocks.createXtermEmulator,
+}));
 
 vi.mock("./services/files", () => ({
   pickWorkspace: mocks.pickWorkspace,
@@ -113,7 +127,7 @@ vi.mock("./services/files", () => ({
 
 const appInfoFixture: AppInfo = {
   name: "cat#",
-  version: "0.6.0",
+  version: "0.7.0",
   identifier: "com.catsharp.desktop",
   settingsSchemaVersion: 1,
   dbSchemaVersion: 2,
@@ -199,6 +213,25 @@ function installMatchMedia(initiallyDark = false): MediaController {
 
 let media: MediaController;
 
+function makeFakeXterm() {
+  const dataListeners: Array<(data: string) => void> = [];
+  return {
+    open: vi.fn(),
+    write: vi.fn(),
+    onData: vi.fn((listener: (data: string) => void) => {
+      dataListeners.push(listener);
+      return vi.fn();
+    }),
+    fit: vi.fn(() => ({ cols: 80, rows: 24 })),
+    focus: vi.fn(),
+    setTheme: vi.fn(),
+    dispose: vi.fn(),
+    emitData: (data: string) => {
+      for (const listener of dataListeners) listener(data);
+    },
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getSettings.mockResolvedValue(structuredClone(DEFAULT_SETTINGS));
@@ -240,6 +273,15 @@ beforeEach(() => {
   mocks.closeDocument.mockResolvedValue(undefined);
   mocks.checkDocumentStamp.mockResolvedValue("unchanged");
   mocks.cancelProjectSearch.mockResolvedValue(undefined);
+  mocks.openTerminal.mockResolvedValue({
+    terminalId: "term-1",
+    shell: "powershell",
+    cwd: "C:\\work\\demo",
+  });
+  mocks.writeTerminal.mockResolvedValue(undefined);
+  mocks.resizeTerminal.mockResolvedValue(undefined);
+  mocks.closeTerminal.mockResolvedValue(undefined);
+  mocks.createXtermEmulator.mockImplementation(() => makeFakeXterm());
   media = installMatchMedia(false);
 });
 
@@ -402,15 +444,17 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Editor" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
     expect(document.querySelector(".cm-editor")).toBeTruthy();
-    expect(await screen.findByText("Version v0.6.0")).toBeTruthy();
+    expect(await screen.findByText("Version v0.7.0")).toBeTruthy();
 
     // Panel visibility is controlled from the View menu only.
     clickViewToggle("Terminal");
     expect(screen.getByRole("heading", { name: "Terminal" })).toBeTruthy();
-    expect(screen.getByText("The integrated terminal will be available in a future version.")).toBeTruthy();
+    await waitFor(() => expect(mocks.openTerminal).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Running")).toBeTruthy();
 
     clickViewToggle("Terminal");
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
+    expect(mocks.closeTerminal).not.toHaveBeenCalled();
 
     clickViewToggle("Sidebar");
     expect(screen.queryByRole("heading", { name: "Explorer" })).toBeNull();
@@ -462,7 +506,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Редактор" })).toBeTruthy();
     expect(screen.getByText("Папка не открыта")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Открыть папку…" })).toBeTruthy();
-    expect(await screen.findByText("Версия v0.6.0")).toBeTruthy();
+    expect(await screen.findByText("Версия v0.7.0")).toBeTruthy();
     expect(document.documentElement.lang).toBe("ru");
 
     const saved = mocks.saveSettings.mock.calls[0]?.[0] as Settings;
@@ -473,7 +517,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "О программе cat#" }));
     dialog = screen.getByRole("dialog", { name: "О программе cat#" });
     expect(dialog.textContent).toContain("Лёгкий текстовый редактор с возможностями минималистичной IDE.");
-    expect(dialog.textContent).toContain("Версия v0.6.0");
+    expect(dialog.textContent).toContain("Версия v0.7.0");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Switch back to English through Settings and verify menus/status flip back.
@@ -489,7 +533,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
     expect(await screen.findByRole("heading", { name: "Explorer" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
-    expect(await screen.findByText("Version v0.6.0")).toBeTruthy();
+    expect(await screen.findByText("Version v0.7.0")).toBeTruthy();
     expect(document.documentElement.lang).toBe("en");
 
     const secondSave = mocks.saveSettings.mock.calls[1]?.[0] as Settings;
@@ -507,7 +551,7 @@ describe("App Stage 2 shell", () => {
 
     const dialog = screen.getByRole("dialog", { name: "About cat#" });
     expect(dialog.textContent).toContain("A lightweight text editor with minimalist IDE capabilities.");
-    expect(dialog.textContent).toContain("Version v0.6.0");
+    expect(dialog.textContent).toContain("Version v0.7.0");
     expect(document.activeElement).toBe(dialog.querySelector("[data-autofocus]"));
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -1263,17 +1307,21 @@ describe("App UI hotfix v0.3.3", () => {
     clickViewToggle("Sidebar");
     expect(screen.getByRole("heading", { name: "Explorer" })).toBeTruthy();
 
-    // Terminal: toggled from the View menu only; the panel has no hide button.
+    // Terminal: toggled from the View menu only; the running session exposes
+    // only its Stop action (panel visibility has no duplicate button).
     clickViewToggle("Terminal");
     expect(screen.getByRole("heading", { name: "Terminal" })).toBeTruthy();
-    expect(screen.getByText("The integrated terminal will be available in a future version.")).toBeTruthy();
+    await waitFor(() => expect(mocks.openTerminal).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Running")).toBeTruthy();
     const terminalPanel = document.querySelector(".terminal-panel") as HTMLElement;
-    expect(within(terminalPanel).queryAllByRole("button")).toHaveLength(0);
+    expect(within(terminalPanel).getByRole("button", { name: "Stop" })).toBeTruthy();
+    expect(within(terminalPanel).queryByRole("button", { name: /hide/i })).toBeNull();
     openViewMenu();
     expect(sidebarItem().getAttribute("aria-checked")).toBe("true");
     expect(terminalItem().getAttribute("aria-checked")).toBe("true");
     fireEvent.click(terminalItem());
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
+    expect(mocks.closeTerminal).not.toHaveBeenCalled();
     openViewMenu();
     expect(sidebarItem().getAttribute("aria-checked")).toBe("true");
     expect(terminalItem().getAttribute("aria-checked")).toBe("false");
@@ -1444,7 +1492,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(aboutLogo?.querySelector("path")?.getAttribute("d")).toBe(logoPath);
     expect(dialog.querySelector("img")).toBeNull();
     expect(within(dialog).getByText("cat#")).toBeTruthy();
-    expect(dialog.textContent).toContain("Version v0.6.0");
+    expect(dialog.textContent).toContain("Version v0.7.0");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Both instances inherit the accent color through currentColor, so they
@@ -1466,7 +1514,7 @@ describe("App UI hotfix v0.3.3", () => {
       "About cat#",
     ]);
     expect(within(helpMenu).getAllByRole("separator")).toHaveLength(1);
-    const versionInfo = within(helpMenu).getByText("Version v0.6.0");
+    const versionInfo = within(helpMenu).getByText("Version v0.7.0");
     expect(versionInfo.closest("button")).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
 
@@ -1478,7 +1526,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(within(ruHelp).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "О программе cat#",
     ]);
-    const ruVersion = within(ruHelp).getByText("Версия v0.6.0");
+    const ruVersion = within(ruHelp).getByText("Версия v0.7.0");
     expect(ruVersion.closest("button")).toBeNull();
   });
 
@@ -2827,5 +2875,74 @@ describe("Stage 6 project search", () => {
       expect(selection.from).toBe(0);
       expect(selection.to).toBe(5);
     });
+  });
+});
+
+describe("Stage 7 terminal integration", () => {
+  it("opens the terminal from View, keeps it across hide/show, and restarts/closes it", async () => {
+    mocks.openTerminal
+      .mockResolvedValueOnce({
+        terminalId: "term-1",
+        shell: "powershell",
+        cwd: "C:\\work\\demo",
+      })
+      .mockResolvedValueOnce({
+        terminalId: "term-2",
+        shell: "cmd",
+        cwd: "C:\\work\\demo",
+      });
+    const { unmount } = await renderAppAndWait();
+    await waitForInitialEditor();
+
+    clickViewToggle("Terminal");
+    await waitFor(() => expect(mocks.openTerminal).toHaveBeenCalledTimes(1));
+    expect(mocks.openTerminal.mock.calls[0]?.[0]).toEqual({ cols: 80, rows: 24 });
+    expect(await screen.findByText("Running")).toBeTruthy();
+    const emulator = mocks.createXtermEmulator.mock.results.at(-1)?.value as {
+      write: ReturnType<typeof vi.fn>;
+      emitData: (data: string) => void;
+    };
+    const handlers = mocks.openTerminal.mock.calls[0]?.[1] as {
+      onOutput: (bytes: Uint8Array) => void;
+      onExit: (exit: { exitCode: number | null; error: null }) => void;
+    };
+
+    act(() => {
+      handlers.onOutput(new TextEncoder().encode("привет"));
+    });
+    expect(Array.from(emulator.write.mock.calls[0]?.[0] as Uint8Array)).toEqual(
+      Array.from(new TextEncoder().encode("привет")),
+    );
+
+    act(() => {
+      emulator.emitData("echo hi\r");
+    });
+    await waitFor(() => expect(mocks.writeTerminal).toHaveBeenCalled());
+    const call = mocks.writeTerminal.mock.calls[0];
+    expect(call?.[0]).toBe("term-1");
+    const decoded = new TextDecoder().decode(
+      Uint8Array.from(atob(call?.[1] as string), (char) => char.charCodeAt(0)),
+    );
+    expect(decoded).toBe("echo hi\r");
+
+    // Hiding the panel does not close the PTY session.
+    clickViewToggle("Terminal");
+    expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
+    expect(mocks.closeTerminal).not.toHaveBeenCalled();
+    clickViewToggle("Terminal");
+    expect(screen.getByRole("heading", { name: "Terminal" })).toBeTruthy();
+    expect(mocks.openTerminal).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      handlers.onExit({ exitCode: 0, error: null });
+    });
+    expect(await screen.findByText("Exited with code 0")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "New terminal" }));
+    await waitFor(() => expect(mocks.openTerminal).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Running")).toBeTruthy();
+    expect(screen.getByText("CMD")).toBeTruthy();
+
+    unmount();
+    await waitFor(() => expect(mocks.closeTerminal).toHaveBeenCalledWith("term-2"));
   });
 });

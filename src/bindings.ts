@@ -14,6 +14,12 @@ export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	/** Stage 1 technical probe: streams three typed messages through a Tauri channel. */
 	stage1ChannelSpike: (runId: string, onEvent: Channel<Stage1ChannelMessage>, options?: InvokeOptions) => __TAURI_INVOKE<null>("stage1_channel_spike", { runId, onEvent }, options),
+	/** Writes base64-decoded keyboard/paste input to the active terminal. */
+	terminalWrite: (terminalId: string, dataBase64: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("terminal_write", { terminalId, dataBase64 }, options),
+	/** Resizes the active terminal PTY. */
+	terminalResize: (terminalId: string, cols: number, rows: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("terminal_resize", { terminalId, cols, rows }, options),
+	/** Terminates the active terminal process tree and releases the session. */
+	terminalClose: (terminalId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("terminal_close", { terminalId }, options),
 	/**
 	 * Startup payload: app/settings metadata, restored session/workspace state,
 	 * and settings warnings for an explicit UI notice.
@@ -275,7 +281,7 @@ export type EditorSettings = {
  *  TypeScript bindings. The catalogue grows together with the modules; the
  *  Stage 2 subset covers persistence, settings and window state.
  */
-export type ErrorCode = "INTERNAL" | "INVALID_ARGUMENT" | "DB_ERROR" | "DB_SCHEMA_UNSUPPORTED" | "DB_CORRUPT" | "SETTINGS_INVALID" | "SETTINGS_SCHEMA_UNSUPPORTED" | "SETTINGS_IO" | "NO_WORKSPACE" | "DIALOG_FAILED" | "FILE_IDENTITY_CHANGED" | "INVALID_PATH" | "INVALID_NAME" | "PATH_OUTSIDE_SCOPE" | "NOT_FOUND" | "ALREADY_EXISTS" | "IS_DIRECTORY" | "NOT_A_DIRECTORY" | "REPARSE_POINT_UNSUPPORTED" | "FILE_TOO_LARGE" | "BINARY_FILE" | "UNSUPPORTED_ENCODING" | "DOCUMENT_CHANGED_ON_DISK" | "DOCUMENT_LOCKED" | "ACCESS_DENIED" | "FS_IO" | "TRASH_FAILED" | "CROSS_VOLUME_UNSUPPORTED" | "DOCUMENT_NOT_FOUND" | "GRANT_NOT_FOUND" | "GRANT_CONSUMED" | "DOCUMENT_IO" | "FORMATTER_NOT_FOUND" | "FORMATTER_FAILED" | "FORMATTER_TIMEOUT" | "FORMATTER_CANCELLED" | "FORMATTER_OUTPUT_TOO_LARGE" | "FORMATTER_OUTPUT_INVALID" | "PROCESS_SPAWN_FAILED" | "PROCESS_OUTPUT_LIMIT" | "PROCESS_TIMEOUT" | "PROCESS_CANCELLED" | "SESSION_INVALID" | "SESSION_IO" | "DRAFT_NOT_FOUND" | "DRAFT_GENERATION_STALE" | "DRAFT_SEQUENCE_GAP" | "DRAFT_CORRUPT" | "DRAFT_IO" | "SEARCH_INVALID_REGEX" | "SEARCH_NOT_FOUND" | "SEARCH_IO";
+export type ErrorCode = "INTERNAL" | "INVALID_ARGUMENT" | "DB_ERROR" | "DB_SCHEMA_UNSUPPORTED" | "DB_CORRUPT" | "SETTINGS_INVALID" | "SETTINGS_SCHEMA_UNSUPPORTED" | "SETTINGS_IO" | "NO_WORKSPACE" | "DIALOG_FAILED" | "FILE_IDENTITY_CHANGED" | "INVALID_PATH" | "INVALID_NAME" | "PATH_OUTSIDE_SCOPE" | "NOT_FOUND" | "ALREADY_EXISTS" | "IS_DIRECTORY" | "NOT_A_DIRECTORY" | "REPARSE_POINT_UNSUPPORTED" | "FILE_TOO_LARGE" | "BINARY_FILE" | "UNSUPPORTED_ENCODING" | "DOCUMENT_CHANGED_ON_DISK" | "DOCUMENT_LOCKED" | "ACCESS_DENIED" | "FS_IO" | "TRASH_FAILED" | "CROSS_VOLUME_UNSUPPORTED" | "DOCUMENT_NOT_FOUND" | "GRANT_NOT_FOUND" | "GRANT_CONSUMED" | "DOCUMENT_IO" | "FORMATTER_NOT_FOUND" | "FORMATTER_FAILED" | "FORMATTER_TIMEOUT" | "FORMATTER_CANCELLED" | "FORMATTER_OUTPUT_TOO_LARGE" | "FORMATTER_OUTPUT_INVALID" | "PROCESS_SPAWN_FAILED" | "PROCESS_OUTPUT_LIMIT" | "PROCESS_TIMEOUT" | "PROCESS_CANCELLED" | "SESSION_INVALID" | "SESSION_IO" | "DRAFT_NOT_FOUND" | "DRAFT_GENERATION_STALE" | "DRAFT_SEQUENCE_GAP" | "DRAFT_CORRUPT" | "DRAFT_IO" | "SEARCH_INVALID_REGEX" | "SEARCH_NOT_FOUND" | "SEARCH_IO" | "TERMINAL_ALREADY_OPEN" | "TERMINAL_NOT_FOUND" | "TERMINAL_SPAWN_FAILED" | "INVALID_TERMINAL_SIZE" | "INVALID_WORKING_DIRECTORY" | "TERMINAL_IO";
 
 /**  Who is responsible for the failure and how the UI should present it. */
 export type ErrorKind = 
@@ -649,6 +655,32 @@ export type TabSnapshot_Serialize = {
 
 export type TabsSettings = {
 	vertical: boolean,
+};
+
+/**  Sent once on the exit channel when the shell process ends or fails. */
+export type TerminalExit = TerminalExit_Serialize | TerminalExit_Deserialize;
+
+/**  Sent once on the exit channel when the shell process ends or fails. */
+export type TerminalExit_Deserialize = {
+	exitCode?: number | null,
+	error?: AppError | null,
+};
+
+/**  Sent once on the exit channel when the shell process ends or fails. */
+export type TerminalExit_Serialize = {
+	exitCode: number | null,
+	error: AppError | null,
+};
+
+export type TerminalInfo = {
+	terminalId: string,
+	shell: TerminalShell,
+	cwd: string,
+};
+
+export type TerminalOpenRequest = {
+	cols: number,
+	rows: number,
 };
 
 export type TerminalSettings = TerminalSettings_Serialize | TerminalSettings_Deserialize;

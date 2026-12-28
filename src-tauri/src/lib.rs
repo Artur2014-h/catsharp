@@ -43,9 +43,15 @@ pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
         .typ::<cat_core::AppError>()
         .typ::<cat_core::ErrorCode>()
         .typ::<cat_core::ErrorKind>()
+        .typ::<cat_core::terminal::TerminalOpenRequest>()
+        .typ::<cat_core::terminal::TerminalInfo>()
+        .typ::<cat_core::terminal::TerminalExit>()
         .commands(collect_commands![
             commands::app_info,
             commands::probe::stage1_channel_spike,
+            commands::terminal::terminal_write,
+            commands::terminal::terminal_resize,
+            commands::terminal::terminal_close,
             commands::session::bootstrap,
             commands::settings::get_settings,
             commands::settings::set_settings,
@@ -279,6 +285,10 @@ pub fn run() {
             commands::probe::stage1_channel_spike,
             commands::probe::stage1_raw_channel,
             commands::probe::stage1_unlisted_probe,
+            commands::terminal::terminal_open,
+            commands::terminal::terminal_write,
+            commands::terminal::terminal_resize,
+            commands::terminal::terminal_close,
             commands::session::bootstrap,
             commands::settings::get_settings,
             commands::settings::set_settings,

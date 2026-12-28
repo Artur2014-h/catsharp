@@ -15,6 +15,7 @@ pub mod process;
 pub mod search;
 pub mod session;
 pub mod settings;
+pub mod terminal;
 pub mod window_state;
 pub mod winfs;
 

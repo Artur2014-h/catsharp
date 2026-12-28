@@ -9,6 +9,7 @@ use cat_core::files::FileService;
 use cat_core::search::SearchService;
 use cat_core::session::SessionService;
 use cat_core::settings::{SettingsStore, SETTINGS_FILE_NAME};
+use cat_core::terminal::TerminalService;
 use tauri::{AppHandle, Manager};
 
 use crate::window::WindowStateStore;
@@ -22,6 +23,7 @@ pub struct AppState {
     pub settings: Arc<SettingsStore>,
     pub files: Arc<FileService>,
     pub search: Arc<SearchService>,
+    pub terminal: Arc<TerminalService>,
     pub session: Arc<SessionService>,
     pub window_state: Arc<WindowStateStore>,
     pub close: Arc<Mutex<CloseCoordinator>>,
@@ -64,6 +66,7 @@ impl AppState {
         let settings = Arc::new(SettingsStore::new(data_dir.join(SETTINGS_FILE_NAME)));
         let files = Arc::new(FileService::new());
         let search = Arc::new(SearchService::new());
+        let terminal = Arc::new(TerminalService::new());
         let session = Arc::new(SessionService::new(
             Arc::clone(&db),
             Arc::clone(&files),
@@ -82,6 +85,7 @@ impl AppState {
             settings,
             files,
             search,
+            terminal,
             session,
             window_state,
             close: Arc::new(Mutex::new(CloseCoordinator::new())),

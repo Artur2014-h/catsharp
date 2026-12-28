@@ -4,6 +4,7 @@ pub mod probe;
 pub mod search;
 pub mod session;
 pub mod settings;
+pub mod terminal;
 pub mod window;
 
 use cat_core::{AppError, AppInfo};

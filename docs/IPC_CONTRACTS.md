@@ -2,7 +2,7 @@
 
 ## 1. Общие правила
 
-- Frontend вызывает только `invoke` через `src/services/*`; DTO и имена команд генерируются из Rust (`specta` + `tauri-specta`) в `src/bindings.ts`. `npm run check:bindings` падает при расхождении. Stage 4 добавил `src/services/editor.ts::formatDocument`; Stage 5 добавил `src/services/session.ts` (`bootstrap`, `sessionSave`, `draftBegin/Append/Checkpoint/Read/Delete`) и `importSettings`/`exportSettings` в `src/services/settings.ts`; Stage 6 добавил `src/services/search.ts` (`startProjectSearch`, `cancelProjectSearch`) и команды `search_project`/`search_cancel`. **Команды последующих этапов помечены `Planned — Stage N`; в текущих `src-tauri/src/lib.rs`/`src/bindings.ts` их нет.**
+- Frontend вызывает только `invoke` через `src/services/*`; DTO и имена команд генерируются из Rust (`specta` + `tauri-specta`) в `src/bindings.ts`. `npm run check:bindings` падает при расхождении. Stage 4 добавил `src/services/editor.ts::formatDocument`; Stage 5 добавил `src/services/session.ts` (`bootstrap`, `sessionSave`, `draftBegin/Append/Checkpoint/Read/Delete`) и `importSettings`/`exportSettings` в `src/services/settings.ts`; Stage 6 добавил `src/services/search.ts` (`startProjectSearch`, `cancelProjectSearch`) и команды `search_project`/`search_cancel`; Stage 7 добавил `src/services/terminal.ts` (`openTerminal`, `writeTerminal`, `resizeTerminal`, `closeTerminal`) и команды `terminal_open`/`terminal_write`/`terminal_resize`/`terminal_close`. **Команды последующих этапов помечены `Planned — Stage N`; в текущих `src-tauri/src/lib.rs`/`src/bindings.ts` их нет.**
 - Если генерация несовместима с выбранной версией Tauri (проверка на этапе 1), fallback: ручные типы в `src/services/contracts.ts` + Rust-test snapshot-сериализации каждого DTO и exhaustive-проверка. Дублирование контрактов без такого fallback запрещено.
 - Все команды `async` (тяжёлая работа — `spawn_blocking`/рабочие потоки; синхронные команды Tauri выполняются на main thread и запрещены для I/O). Возврат — `Result<T, AppError>`; ошибки не передаются строками.
 - Имена команд — `snake_case`; аргументы/поля DTO — `camelCase` в TS (specta). Версионирование IPC не требуется: frontend и backend в одном бинарнике; версионируются JSON-схемы, БД и update manifest.
@@ -144,7 +144,7 @@ type AppError = {
 
 `SearchEvent = { type:"batch", matches: SearchMatch[] } | { type:"done", status:"completed"|"cancelled"|"failed", reason?: SearchDoneReason | null, totalMatches, filesScanned, skippedFiles, truncated, elapsedMs } | { type:"error", error: AppError }`. `SearchDoneReason`: `resultLimit | cancelled | io`. `status: "completed"` с `reason: "resultLimit"` означает достижение лимита 1000 диапазонов (`truncated: true`); `status: "cancelled"` — отмену; `status: "failed"` — ошибку worker (перед `done` может прийти `error`). Батч содержит до 50 `SearchMatch`-записей; `filesScanned` — успешно прочитанные и обработанные файлы; `skippedFiles` — пропущенные binary/неподдерживаемые/слишком большие (>4 МиБ)/reparse/нечитаемые файлы; `elapsedMs` — длительность. Обход файлов — через `ignore::WalkBuilder::build_parallel` без семантических фильтров (`standard_filters(false)`: hidden-файлы и файлы из `.gitignore` также ищутся; зависимость `ignore = 0.4.33`; `walkdir` как прямая зависимость не используется), с исключением `.git` и reparse points.
 
-### Git (Planned — Stage 8)
+### Git (Planned — Stage 8–9 «Tool Views + Git + Diff»)
 
 | Команда | Аргументы → возврат |
 |---|---|
@@ -163,14 +163,16 @@ type AppError = {
 
 `DiffPair { left: TextBlob|null, right: TextBlob|null }`; лимиты — Diff; `RepoRelPath` валидируется. 
 
-### Terminal (Planned — Stage 7)
+### Terminal (Stage 7 — реализовано)
 
 | Команда/канал | Контракт |
 |---|---|
-| `terminal_open(req, output, exit)` | `req = { cols, rows }`; `output: Channel<raw bytes>` (приходит как `ArrayBuffer`); `exit: Channel<TerminalExit { exitCode?: number, error?: AppError }>`; → `TerminalInfo { terminalId, shell, cwd }` |
-| `terminal_write(terminalId, dataBase64)` | → `()` |
-| `terminal_resize(terminalId, cols, rows)` | → `()` |
-| `terminal_close(terminalId)` | → `()` |
+| `terminal_open(req, output, exit)` | `req = TerminalOpenRequest { cols, rows }` (`1..=1000`); `output: Channel<InvokeResponseBody>` — raw-байты PTY приходят в JS как `ArrayBuffer`-чанки (до ~64 КиБ, батчинг ~16 мс, ограниченная очередь/backpressure); `exit: Channel<TerminalExit>`; → `TerminalInfo { terminalId, shell, cwd }` (UUID-строка, `"powershell"｜"cmd"`, начальный каталог). Ошибки: `INVALID_TERMINAL_SIZE`, `INVALID_WORKING_DIRECTORY`, `TERMINAL_ALREADY_OPEN`, `TERMINAL_SPAWN_FAILED`, `TERMINAL_IO` |
+| `terminal_write(terminalId, dataBase64)` | base64-декодирование (≤ 1 МиБ) и запись в PTY; `TERMINAL_NOT_FOUND`, `INVALID_ARGUMENT`, `TERMINAL_IO` | → `()` |
+| `terminal_resize(terminalId, cols, rows)` | валидация размера и `ResizePseudoConsole`; `INVALID_TERMINAL_SIZE`, `TERMINAL_NOT_FOUND`, `TERMINAL_IO` | → `()` |
+| `terminal_close(terminalId)` | завершение дерева процессов (Job Object), закрытие PTY, удаление сессии; повторный/неизвестный id → `TERMINAL_NOT_FOUND` | → `()` |
+
+`TerminalExit = { exitCode: number | null, error: AppError | null }` (в Rust `Option<u32>`/`Option<AppError>`): при естественном завершении `exitCode` содержит код выхода, при ошибке ожидания процесса — `error`; после `terminal_close` exit-событие не отправляется, канал закрывается. `terminal_open` использует raw `Channel<InvokeResponseBody>`, поэтому не входит в типизированную таблицу Specta-команд: frontend вызывает его через `src/services/terminal.ts` (`invoke("terminal_open", { req, output, exit })`), а DTO `TerminalOpenRequest`/`TerminalInfo`/`TerminalExit` и команды `terminal_write`/`terminal_resize`/`terminal_close` генерируются в `src/bindings.ts`.
 
 ### Editor / Documents (Stage 4)
 
@@ -205,4 +207,4 @@ type AppError = {
 
 ## 7. Матрица «команда → capability»
 
-Каждая команда из разделов выше (кроме `close_ready`/`restart_app` — они тоже команды и включаются) должна присутствовать в `AppManifest::commands` и в `permissions` capability как `allow-<command>`. Команда, забытая в manifest/capability, не должна быть вызываемой; тест этапа 1 проверяет, что вызов каждой команды из bindings разрешён, а незарегистрированная — отклонена. Stage 5 добавил в manifest/capability: `bootstrap`, `session_save`, `draft_begin`, `draft_append`, `draft_checkpoint`, `draft_read`, `draft_delete`, `import_settings`, `export_settings`. Stage 6 добавил `search_project`, `search_cancel` в `AppManifest::commands`, `generate_handler!`, Specta bindings и `src-tauri/capabilities/main.json` (`allow-search-project`, `allow-search-cancel`).
+Каждая команда из разделов выше (кроме `close_ready`/`restart_app` — они тоже команды и включаются) должна присутствовать в `AppManifest::commands` и в `permissions` capability как `allow-<command>`. Команда, забытая в manifest/capability, не должна быть вызываемой; тест этапа 1 проверяет, что вызов каждой команды из bindings разрешён, а незарегистрированная — отклонена. Stage 5 добавил в manifest/capability: `bootstrap`, `session_save`, `draft_begin`, `draft_append`, `draft_checkpoint`, `draft_read`, `draft_delete`, `import_settings`, `export_settings`. Stage 6 добавил `search_project`, `search_cancel` в `AppManifest::commands`, `generate_handler!`, Specta bindings и `src-tauri/capabilities/main.json` (`allow-search-project`, `allow-search-cancel`). Stage 7 добавил `terminal_open`, `terminal_write`, `terminal_resize`, `terminal_close` в `AppManifest::commands`, `generate_handler!` и `src-tauri/capabilities/main.json` (`allow-terminal-open`, `allow-terminal-write`, `allow-terminal-resize`, `allow-terminal-close`); `terminal_write`/`terminal_resize`/`terminal_close` и DTO терминала входят в Specta bindings, `terminal_open` вызывается через raw-канал.

@@ -54,9 +54,10 @@
 - **Ошибки Stage 3/5:** `PATH_OUTSIDE_SCOPE`, `INVALID_NAME`, `INVALID_PATH`, `NOT_FOUND`, `ALREADY_EXISTS`, `IS_DIRECTORY`, `NOT_A_DIRECTORY`, `REPARSE_POINT_UNSUPPORTED`, `FILE_TOO_LARGE`, `BINARY_FILE`, `UNSUPPORTED_ENCODING`, `DOCUMENT_CHANGED_ON_DISK`, `DOCUMENT_LOCKED`, `ACCESS_DENIED`, `FS_IO`, `TRASH_FAILED`, `CROSS_VOLUME_UNSUPPORTED`, `DOCUMENT_NOT_FOUND`, `GRANT_NOT_FOUND`, `GRANT_CONSUMED`, `FILE_IDENTITY_CHANGED`, `DOCUMENT_IO`.
 - **Тесты:** таблица атак (traversal, UNC/устройства, ADS, зарезервированные имена, extended paths), handle-relative TOCTOU, атомарная запись/конфликты, copy/move/rename, кодировки/EOL, большие файлы.
 
-## 3. Git (Planned — Stage 8)
+## 3. Tool Views + Git (Planned — Stage 8–9, объединённый этап с Diff)
 
-- **Где (план):** `cat-core/git`, `src/features/git`.
+- **Tool Views (Planned — Stage 8–9):** общая система Tool Views по типу Kate: вертикальная панель инструментов слева, единая область выбранного инструмента, сохранение состояния инструментов при переключении; планируемые места — `src/features/tools`, существующая система компонентов/токенов и состояние сессии. Внутренняя последовательность этапа: проектирование Tool Views → вертикальная панель слева → единая область инструмента → сохранение состояния при переключении → Git → Diff → интеграция Git↔Diff → тесты/документация.
+- **Где (Git, план):** `cat-core/git`, `src/features/git`.
 - **Репозиторий:** определяется от активного workspace через `git rev-parse`; допускается workspace как подкаталог репозитория (repo root может быть выше). `.git`-файл (worktree/submodule) поддерживается. Все операции выполняются для обнаруженного repo root; UI показывает repo-relative пути.
 - **Функции Q-14:** статус (branch, ahead/behind, staged/unstaged/untracked/conflicted), stage/unstage, commit (staged), push, pull, список локальных веток и checkout, история с пагинацией, diff working/staged/commit.
 - **Семантика pull:** `git -c pull.rebase=false pull --no-edit` — без интерактивного редактора; конфликты возвращаются как `GIT_CONFLICT`, отражаются в статусе; UI разрешения конфликтов не входит (Q-24 исключает merge-инструменты). Push без force; отсутствие upstream → `GIT_NO_UPSTREAM`. Credentials — только системный Git/Credential Manager; приложение их не хранит. `GIT_TERMINAL_PROMPT=0`.
@@ -64,13 +65,15 @@
 - **Ошибки:** `GIT_NOT_AVAILABLE`, `GIT_NOT_REPOSITORY`, `GIT_COMMAND_FAILED`, `GIT_AUTH_REQUIRED`, `GIT_CONFLICT`, `GIT_NO_UPSTREAM`, `GIT_TIMEOUT`, `GIT_CANCELLED`, `GIT_INVALID_PATH`, `GIT_INVALID_REF`.
 - **Тесты:** временные репозитории, porcelain v2/форматы, staged/unstaged/untracked/conflict, add/commit/branch/history, repo root выше workspace, ошибки/отмена/таймаут; реальный push/pull — ручной smoke.
 
-## 4. Terminal (Planned — Stage 7)
+## 4. Terminal (реализовано в Stage 7)
 
-- **Где (план):** `cat-core/terminal`, `src/features/terminal`. В Stage 1–5 в `AppShell` есть только панель-заглушка (`terminal.placeholder`), PTY/команд нет.
-- **Ответственность:** одна PTY-сессия (`portable-pty`/ConPTY); shell `powershell` (`powershell.exe`) или `cmd` (`cmd.exe`) из настроек; cwd = настройка или workspace/домашняя директория; resize; запись ввода; завершение дерева процессов.
-- **Поток:** `terminal_open` создаёт сессию и два Tauri `Channel`: raw output (`ArrayBuffer`, байты PTY) и типизированный exit. Вывод батчится ~16 мс; backpressure: ограниченная очередь, при переполнении пауза чтения (не потеря данных). Скрытие панели не завершает процесс; закрытие панели/приложения завершает.
-- **Ошибки:** `TERMINAL_ALREADY_OPEN`, `TERMINAL_NOT_FOUND`, `TERMINAL_SPAWN_FAILED`, `INVALID_TERMINAL_SIZE`, `INVALID_WORKING_DIRECTORY`, `TERMINAL_IO`.
-- **Тесты:** профили shell, валидация cwd/размера, lifecycle/очистка, Unicode/Ctrl+C/resize — ручной smoke; автоматические — с моками/реальным короткоживущим процессом.
+- **Где:** `crates/cat-core/src/terminal.rs`, `src-tauri/src/commands/terminal.rs`, `src/services/terminal.ts`, `src/features/terminal/{TerminalPanel.tsx,terminalEncoding.ts,xtermEmulator.ts,xtermTheme.ts}`; в `AppShell` нижняя панель `TerminalPanel` (show/hide из меню «Вид», без отдельной панели инструментов).
+- **Ответственность:** одна активная PTY-сессия (`portable-pty = 0.9.0`/ConPTY); shell `powershell` (`powershell.exe`) или `cmd` (`cmd.exe`) из настроек `terminal.shell`; cwd = `terminal.workingDirectory` (абсолютный существующий каталог, не reparse point), иначе корень открытого workspace, иначе домашний каталог (`USERPROFILE` / `HOMEDRIVE`+`HOMEPATH`); resize; запись ввода; завершение дерева процессов.
+- **Безопасность процесса:** PTY-процесс помещается в существующий Windows Job Object (`process.rs::JobHandle`, `KILL_ON_JOB_CLOSE`) сразу после spawn (по raw handle); закрытие сессии/приложения или ошибка канала вывода вызывает `TerminateJobObject`/`kill` и закрывает master/writer, поэтому дочерние процессы не остаются. Аргументы shell фиксированы, пользовательский путь/команда не конкатенируются в shell-строку; ввод идёт через stdin PTY.
+- **Поток:** `terminal_open` создаёт сессию и два Tauri `Channel`: raw output (`Channel<InvokeResponseBody>` → `ArrayBuffer`, байты PTY) и типизированный `Channel<TerminalExit>`. Reader-поток читает чанки 8 КиБ в ограниченную очередь (`sync_channel`, 32 чанка): при переполнении чтение блокируется (backpressure, без потери данных). Отдельный поток батчит вывод (~16 мс, максимум 64 КиБ) перед отправкой в канал. Скрытие панели не завершает процесс (компонент остаётся смонтированным, xterm сохраняет содержимое); unmount/закрытие приложения/явная остановка завершают сессию. `TerminalId` — UUID-строка.
+- **UI:** `xterm` (`@xterm/xterm 6.0.0`, `@xterm/addon-fit 0.11.0`) с темой из CSS-токенов (`--color-bg-terminal`/`--color-text`/`--color-accent*`), `FitAddon` + `ResizeObserver`/window resize → `terminal_resize`; заголовок панели показывает shell, cwd, состояние (`starting/running/exited/closed/failed`), код выхода/ошибку, кнопки «Остановить» (во время работы) и «Новый терминал» (после завершения/ошибки); ввод кодируется UTF-8 base64 (`encodeTerminalInput`). Локализация RU/EN.
+- **Ошибки:** `TERMINAL_ALREADY_OPEN`, `TERMINAL_NOT_FOUND`, `TERMINAL_SPAWN_FAILED`, `INVALID_TERMINAL_SIZE`, `INVALID_WORKING_DIRECTORY`, `TERMINAL_IO` (все реализованы); ошибка запуска возвращается из `terminal_open` и/или приходит в `TerminalExit.error`.
+- **Тесты:** Rust — 6 тестов `terminal.rs`: валидация размера/base64/shell-профилей, резолвинг cwd (workspace/явный путь/относительный/файл/отсутствующий/junction), ошибка spawn без утечки сессии, реальная `cmd.exe`-сессия (streaming вывода, resize, дубликат → `TERMINAL_ALREADY_OPEN`, exit code 7, удаление сессии после выхода), `terminal_close` (терминация, отсутствие exit-события, немедленное повторное открытие), сериализация DTO. Frontend — `terminalEncoding.test.ts`, `xtermTheme.test.ts`, `TerminalPanel.test.tsx` (открытие/ввод/вывод/resize/Stop/exit/restart/ошибки/скрытие без закрытия/unmount/ RU), интеграционный тест в `App.test.tsx`. Ручной smoke PowerShell/CMD, Unicode/Ctrl+C — см. `TESTING.md`.
 
 ## 5. Search (поиск в документе — v0.5.1; поиск по проекту — реализован в Stage 6)
 
@@ -95,7 +98,7 @@
 ## 7. Themes
 
 - **Где:** `src/features/themes`, `src/styles/tokens.css`.
-- **Ответственность:** `light`/`dark`/`system` (Q-12), live-реакция на Windows, токены `--color-*` для всех app-owned элементов и CM; единая синяя палитра (accent/hover/active/selected) и прямые углы без `border-radius` (hotfix v0.5.2); тема xterm — Planned — Stage 7. Пользовательских тем/CSS-плагинов нет.
+- **Ответственность:** `light`/`dark`/`system` (Q-12), live-реакция на Windows, токены `--color-*` для всех app-owned элементов, CM и xterm (`xtermTheme.ts` читает CSS-переменные `--color-bg-terminal`/`--color-text`/`--color-accent*`, следит за `data-theme`); единая синяя палитра (accent/hover/active/selected) и прямые углы без `border-radius` (hotfix v0.5.2). Пользовательских тем/CSS-плагинов нет.
 - **Тесты:** переключение, системная тема, отсутствие hardcoded цветов (ревью/линт).
 
 ## 8. Markdown (подсветка и `cat-asset` реализованы; preview — Planned — Stage 10)
@@ -104,7 +107,7 @@
 - **Ответственность:** `lang-markdown`, preview (GFM, таблицы, code), `rehype-sanitize`, raw HTML отключён; переключение «Редактор/Просмотр»; ссылки — `open_external_url` с whitelist `https`/`http`/`mailto`; локальные растровые изображения — `http://cat-asset.localhost/doc/<docId>/<relative>` (protocol handler в Rust проверяет docId, базовый каталог, относительный путь без traversal/reparse; MIME только png/jpg/jpeg/gif/webp/bmp; SVG и внешние изображения запрещены CSP). Без sync scroll/TOC/диаграмм/экспорта.
 - **Тесты:** XSS/raw HTML, `javascript:`/`file:` ссылки, traversal в asset URL, закрытый docId, reparse, MIME, отсутствие изображения у untitled без workspace.
 
-## 9. Diff (Planned — Stage 9)
+## 9. Diff (Planned — Stage 8–9, в составе Tool Views + Git + Diff)
 
 - **Где (план):** `src/features/diff`, `cat-core/documents` (чтение), `cat-core/git` (blob sources). В Stage 3 уже есть backend-заготовки `documents_pick_for_compare` и `grant_read_text`; `@codemirror/merge` и UI Diff не добавлены.
 - **Ответственность:** read-only двухпанельный `@codemirror/merge` (`MergeView`) с подсветкой добавленных/удалённых/изменённых строк и синхронной прокруткой; без применения hunks/merge.

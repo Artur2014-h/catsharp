@@ -162,7 +162,16 @@ export const ru: Record<MessageKey, string> = {
   "discard.cancel": "Отмена",
 
   "terminal.title": "Терминал",
-  "terminal.placeholder": "Встроенный терминал появится в следующих версиях.",
+  "terminal.starting": "Запуск терминала…",
+  "terminal.running": "Выполняется",
+  "terminal.exited": "Терминал завершён.",
+  "terminal.exitedCode": "Завершён с кодом {code}",
+  "terminal.closed": "Терминал остановлен.",
+  "terminal.failed": "Ошибка терминала.",
+  "terminal.stop": "Остановить",
+  "terminal.new": "Новый терминал",
+  "terminal.sessionAria": "Сеанс терминала",
+  "terminal.cwd": "Рабочий каталог: {path}",
 
   "status.ready": "Готово",
   "status.version": "Версия {version}",
@@ -314,4 +323,10 @@ export const ruErrors: Record<ErrorCode, string> = {
   SEARCH_INVALID_REGEX: "Некорректное регулярное выражение.",
   SEARCH_NOT_FOUND: "Поиск уже не активен.",
   SEARCH_IO: "Не удалось завершить поиск по проекту. Подробности — в журнале.",
+  TERMINAL_ALREADY_OPEN: "Сеанс терминала уже открыт.",
+  TERMINAL_NOT_FOUND: "Сеанс терминала уже не активен.",
+  TERMINAL_SPAWN_FAILED: "Не удалось запустить оболочку терминала.",
+  INVALID_TERMINAL_SIZE: "Недопустимый размер терминала.",
+  INVALID_WORKING_DIRECTORY: "Рабочий каталог терминала недопустим или недоступен.",
+  TERMINAL_IO: "Ошибка работы терминала. Подробности — в журнале.",
 };

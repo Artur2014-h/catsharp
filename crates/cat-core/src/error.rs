@@ -64,6 +64,12 @@ pub enum ErrorCode {
     SearchInvalidRegex,
     SearchNotFound,
     SearchIo,
+    TerminalAlreadyOpen,
+    TerminalNotFound,
+    TerminalSpawnFailed,
+    InvalidTerminalSize,
+    InvalidWorkingDirectory,
+    TerminalIo,
 }
 
 /// Who is responsible for the failure and how the UI should present it.

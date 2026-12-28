@@ -8,7 +8,7 @@
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -85,10 +85,12 @@ impl ProcessError {
     }
 }
 
-struct JobHandle(OwnedHandle);
+/// Windows Job Object with `KILL_ON_JOB_CLOSE`, shared by the bounded process
+/// runner and the interactive terminal so both kill the whole process tree.
+pub(crate) struct JobHandle(OwnedHandle);
 
 impl JobHandle {
-    fn new() -> io::Result<Self> {
+    pub(crate) fn new() -> io::Result<Self> {
         // SAFETY: null attributes/name create an unnamed job object.
         let raw = unsafe { CreateJobObjectW(None, PCWSTR::null()) }
             .map_err(|error| io::Error::other(error.to_string()))?;
@@ -120,12 +122,16 @@ impl JobHandle {
     }
 
     fn assign(&self, child: &Child) -> io::Result<()> {
+        self.assign_raw_handle(child.as_raw_handle())
+    }
+
+    pub(crate) fn assign_raw_handle(&self, raw: RawHandle) -> io::Result<()> {
         // SAFETY: both handles are valid during the call.
-        unsafe { AssignProcessToJobObject(self.handle(), HANDLE(child.as_raw_handle())) }
+        unsafe { AssignProcessToJobObject(self.handle(), HANDLE(raw)) }
             .map_err(|error| io::Error::other(error.to_string()))
     }
 
-    fn terminate(&self) {
+    pub(crate) fn terminate(&self) {
         // SAFETY: handle belongs to this job object; exit code 1 marks failure.
         let _ = unsafe { TerminateJobObject(self.handle(), 1) };
     }
