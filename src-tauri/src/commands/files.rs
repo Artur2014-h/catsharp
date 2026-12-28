@@ -42,12 +42,17 @@ pub async fn workspace_pick(
     state: State<'_, AppState>,
 ) -> Result<Option<WorkspaceInfo>, AppError> {
     let files = files(&state);
+    let session = Arc::clone(&state.session);
     run_blocking(move || {
         let Some(picked) = app.dialog().file().blocking_pick_folder() else {
             return Ok(None);
         };
         let path = dialog_path(picked).ok_or_else(|| AppError::system(ErrorCode::DialogFailed))?;
-        files.open_workspace(&path).map(Some)
+        let info = files.open_workspace(&path)?;
+        if let Err(error) = session.record_workspace(Some(&info.root_path)) {
+            tracing::warn!(?error, "failed to persist workspace state");
+        }
+        Ok(Some(info))
     })
     .await
 }
@@ -55,7 +60,15 @@ pub async fn workspace_pick(
 #[tauri::command]
 pub async fn workspace_close(state: State<'_, AppState>) -> Result<(), AppError> {
     let files = files(&state);
-    run_blocking(move || files.close_workspace()).await
+    let session = Arc::clone(&state.session);
+    run_blocking(move || {
+        files.close_workspace()?;
+        if let Err(error) = session.record_workspace(None) {
+            tracing::warn!(?error, "failed to clear persisted workspace state");
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -228,7 +241,19 @@ pub async fn document_save(
     state: State<'_, AppState>,
 ) -> Result<SavedDocument, AppError> {
     let files = files(&state);
-    run_blocking(move || files.save(req)).await
+    let session = Arc::clone(&state.session);
+    let draft_id = req.draft_id.clone();
+    let doc_id = req.doc_id.clone();
+    run_blocking(move || {
+        let saved = files.save(req)?;
+        if let Some(draft_id) = draft_id {
+            if let Err(error) = session.mark_draft_saved(&draft_id, &doc_id, &saved.stamp) {
+                tracing::warn!(?error, %draft_id, "failed to clean saved draft");
+            }
+        }
+        Ok(saved)
+    })
+    .await
 }
 
 /// Native Save As dialog followed by an atomic save. Returns `None` when the
@@ -240,6 +265,9 @@ pub async fn document_save_as(
     state: State<'_, AppState>,
 ) -> Result<Option<SavedDocument>, AppError> {
     let files = files(&state);
+    let session = Arc::clone(&state.session);
+    let draft_id = req.draft_id.clone();
+    let doc_id = req.doc_id.clone();
     let fallback_name = files.suggested_save_name(&req.doc_id)?;
     let suggested = LeafName::parse(&req.suggested_name)
         .map(|leaf| leaf.as_str().to_owned())
@@ -254,7 +282,13 @@ pub async fn document_save_as(
             return Ok(None);
         };
         let path = dialog_path(picked).ok_or_else(|| AppError::system(ErrorCode::DialogFailed))?;
-        files.save_as(&req, &path).map(Some)
+        let saved = files.save_as(&req, &path)?;
+        if let Some(draft_id) = draft_id {
+            if let Err(error) = session.mark_draft_saved(&draft_id, &doc_id, &saved.stamp) {
+                tracing::warn!(?error, %draft_id, "failed to clean saved draft");
+            }
+        }
+        Ok(Some(saved))
     })
     .await
 }

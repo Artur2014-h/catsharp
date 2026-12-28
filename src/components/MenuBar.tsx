@@ -31,6 +31,9 @@ export type MenuBarProps = {
   onSplitRight: () => void;
   onSplitDown: () => void;
   onClosePane: () => void;
+  onOpenSettings: () => void;
+  onImportSettings: () => void;
+  onExportSettings: () => void;
   canSave: boolean;
   canSaveAs: boolean;
   canReload: boolean;
@@ -112,6 +115,9 @@ export function MenuBar(props: MenuBarProps) {
     onSplitRight,
     onSplitDown,
     onClosePane,
+    onOpenSettings,
+    onImportSettings,
+    onExportSettings,
     canSave,
     canSaveAs,
     canReload,
@@ -281,6 +287,16 @@ export function MenuBar(props: MenuBarProps) {
                 onSelect={() => runAndClose(onSaveAsFile)}
               >
                 {t("menu.file.saveAs")}
+              </MenuItemButton>
+              <div className="menu__separator" role="separator" />
+              <MenuItemButton onSelect={() => runAndClose(onImportSettings)}>
+                {t("menu.file.importSettings")}
+              </MenuItemButton>
+              <MenuItemButton onSelect={() => runAndClose(onExportSettings)}>
+                {t("menu.file.exportSettings")}
+              </MenuItemButton>
+              <MenuItemButton onSelect={() => runAndClose(onOpenSettings)}>
+                {t("menu.file.settings")}
               </MenuItemButton>
               <div className="menu__separator" role="separator" />
               <MenuItemButton

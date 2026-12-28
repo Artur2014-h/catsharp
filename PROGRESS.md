@@ -1,8 +1,8 @@
 # cat# — PROGRESS
 
-Обновлено: 2026-12-27
+Обновлено: 2026-12-28
 Текущая рабочая директория: `C:\Users\arthu\Desktop\catsharp`
-Текущая версия: **v0.4.1** (semver в метаданных: `0.4.1`; Pre-release `v0.{stage}.{hotfix}`, Stage 4 завершён, hotfix `1`)
+Текущая версия: **v0.5.0** (semver в метаданных: `0.5.0`; Pre-release `v0.{stage}.{hotfix}`, Stage 5 завершён, hotfix `0`)
 
 ## Текущий этап Roadmap
 
@@ -14,9 +14,10 @@
 **Hotfix v0.3.3 «UI: меню, подсказки и логотип» — ЗАВЕРШЁН (12/12 задач, 100% hotfix).**
 **Этап 4 «Редактор документов» — ЗАВЕРШЁН (14/14 задач, 100% этапа).**
 **Hotfix v0.4.1 «Закрытие пустых вкладок» — ЗАВЕРШЁН (6/6 задач, 100% hotfix).**
+**Этап 5 «Настройки и сессии» — ЗАВЕРШЁН (14/14 задач, 100% этапа).**
 
-Общий прогресс Roadmap: **4/15 этапов завершено (26,7%)** — считается по полностью завершённым и проверенным этапам.
-Следующий этап — **Этап 5 «Настройки и сессии»**; не начат (ожидает отдельного разрешения пользователя).
+Общий прогресс Roadmap: **5/15 этапов завершено (33,3%)** — считается по полностью завершённым и проверенным этапам.
+Следующий этап — **Этап 6 «Поиск»**; не начат (Stage 5 остановлен перед Stage 6 по инструкции).
 
 ---
 
@@ -37,6 +38,76 @@
 - Проверки версионирования v0.4.0: см. таблицу «Проверки Stage 4» ниже. Stage 5 не начат; версия `v0.5.0` — только после его завершения.
 - Hotfix v0.4.1 (2026-12-27): **`v0.4.1`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock` (через Cargo), `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура/ожидания версии и 5 новых тестов), `src/stores/documents.tsx`, `src/features/editor/EditorWorkspace.tsx`, `src/i18n/{en,ru}.ts`, `docs/{BUILD_AND_RELEASE,ROADMAP,ARCHITECTURE,MODULES}.md`, `README.md`, `PROGRESS.md`.
 - Проверки версионирования v0.4.1: см. таблицу «Проверки hotfix v0.4.1» ниже. Stage 5 не начат.
+- Stage 5 (2026-12-28): **`v0.5.0`**; обновлены `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `src-tauri/tauri.conf.json`, `src/App.test.tsx` (фикстура/ожидания версии и 4 новых интеграционных теста), `src/bindings.ts` (через `npm run bindings`), Rust-модули `crates/cat-core/src/{config,error,db,settings,session,files,lib}.rs` и `src-tauri/src/{state,lib,commands/{mod,settings,session,files}}.rs`, `build.rs`, `capabilities/main.json`, frontend `src/{App.tsx,stores/{documents,settings}.tsx,services/{settings,session}.ts,components/{AppShell,MenuBar,SidePanel}.tsx,features/files/FileTree.tsx,features/session/{draftJournal,sessionLayout}.ts,features/settings/SettingsModal.tsx,i18n/{en,ru}.ts,styles/components.css}`, тесты `src/features/session/{draftJournal,sessionLayout}.test.ts`, документация `docs/{ROADMAP,DATABASE,CONFIGURATION,IPC_CONTRACTS,ARCHITECTURE,MODULES,TESTING,SECURITY,Q_COMPLIANCE,RISK_REGISTER,ERROR_HANDLING,PROJECT_STRUCTURE,DEVELOPER_GUIDE,BUILD_AND_RELEASE}.md`, `README.md`, `PROGRESS.md`. Stage 6 не начат.
+
+---
+
+## Stage 5 — Настройки и сессии (ЗАВЕРШЁН 2026-12-28)
+
+### Выполненные задачи (14/14)
+
+- [x] **Инвентаризация и границы:** изучены Roadmap, DATABASE/CONFIGURATION/IPC/TESTING/SECURITY/Q_COMPLIANCE и фактические модули Stage 4. Сохранены работающие `FileService`/`EditorViewPool`/layout-модель/модальные диалоги; новые возможности добавлены в существующие контуры (`cat-core/session`, `SessionService`, `DocumentsProvider`, `useCloseHandshake`, `SettingsProvider`) без дублирования подсистем.
+- [x] **SQLite schema v2 и миграции:** `DB_SCHEMA_VERSION = 2`; `db.rs` применяет v0→v1→v2, v1→v2 добавляет `ui_state.sidebar_width INTEGER NOT NULL DEFAULT 260` и `active_pane_id TEXT`; миграции транзакционные, будущая версия отклоняется `DB_SCHEMA_UNSUPPORTED` до изменения pragma/WAL (файл не изменяется); v1-фикстура и повторный запуск проверены тестами.
+- [x] **`settings.json`: миграции, повреждение, импорт/экспорт:** `settings.rs` получил строгий `parse_settings_json` (unversioned/`schemaVersion: 0` → v1 только при точной структуре, strict unknown-field validation; будущая версия → `SETTINGS_SCHEMA_UNSUPPORTED`), `load_with_error()` для `Bootstrap`, запрет записи поверх будущей схемы, атомарную запись с уникальным temp+`sync_all`, безопасные `import_from_path`/`export_to_path` (лимит 1 МиБ, замена целиком без слияния); `get_settings`/`set_settings`/`import_settings`/`export_settings` в Tauri с нативными Rust-диалогами; UI показывает предупреждение о повреждённом/будущем файле с путём и логом, добавляет модальные настройки и пункты импорта/экспорта.
+- [x] **Восстановление доверенных метаданных `FileService`:** методы `persistence_record`, `restore_untitled_document`, `restore_workspace_document`, `restore_external_document` (повторное открытие родителя через `winfs::open_external_parent`, запрет reparse), `document_file_missing` (missing/reparse/подмена `fileId`), `saved_marker_matches`; `workspace_pick`/`workspace_close` обновляют `workspace_state`, `document_save*` вызывают `mark_draft_saved` при наличии `draftId`.
+- [x] **Журнал черновиков backend:** `SessionService` в `cat-core/src/session.rs`: `draft_begin` (snapshot.0/journal.0/meta.json fsync+atomic, upsert `documents`, индекс `recovery_drafts`), `draft_append` (строгий seq, generation, кадр little-endian с magic/version/CRC32C/JSON UTF-16 патчами, запись без fsync), `draft_checkpoint` (новые snapshot/journal fsync → atomic meta → обновление generation в SQLite → удаление старых файлов; ошибка оставляет старое поколение), `draft_read` (fallback на максимальный валидный snapshot при битом meta, остановка на первом неполном/битом кадре/разрыве seq, `truncated`), `draft_delete` (индекс+каталог), `mark_draft_saved` (`saved`-маркер `{sha256,fileId,size,mtimeMs}`), стартовая сверка `saved` с диском и привязка «осиротевших» черновиков к вкладкам.
+- [x] **Сессия/раскладка/workspace backend:** `SessionSnapshot`/`SessionState`/`RestoredDocument`/`Bootstrap`; `session_save` валидирует дерево panes (лимит 64/depth 32), соответствие panes листьям, уникальность tabId/docId, одну активную вкладку на непустую область, languageOverride (19 ID), существование docId в реестре и принадлежность draftId; сохраняет `ui_state` (видимость панелей, sidebar width, active pane, layout JSON), upsert `documents` из backend-реестра (без путей от renderer) и замену `session_tabs` одной транзакцией; очистка документов без вкладок и без черновиков. `state()` безопасно нормализует повреждённый layout/ссылки вкладок и выставляет `missing`.
+- [x] **IPC/контракты/capability/ошибки:** добавлены команды `bootstrap`, `session_save`, `draft_begin`, `draft_append`, `draft_checkpoint`, `draft_read`, `draft_delete`, `import_settings`, `export_settings` в `build.rs`, `AppManifest`, `generate_handler!`, `capabilities/main.json` и `bindings.ts`; DTO `u32` для IPC seq (Specta BigInt-запрет), внутренний кадр `u64`; коды `SESSION_INVALID`, `SESSION_IO`, `DRAFT_NOT_FOUND`, `DRAFT_GENERATION_STALE`, `DRAFT_SEQUENCE_GAP`, `DRAFT_CORRUPT`, `DRAFT_IO` добавлены в `ErrorCode` и полные RU/EN каталоги.
+- [x] **Frontend восстановление сессии и панели:** `DocumentsProvider` вызывает `getBootstrap` при старте, восстанавливает workspace/layout/panes/порядок и активные вкладки/язык/dirty-черновики (через `draft_read` + применение патчей), ширину sidebar/видимость панелей; `FileTree` получает восстановленный workspace и лениво грузит корень; `AppShell` использует состояние панелей из сессии и `initialWidth`/`onWidthCommit` `useResizablePanel`; `sessionLayout.ts` сериализует/восстанавливает канонический layout.
+- [x] **Frontend `DraftJournal`:** очередь операций на документ (begin/append/checkpoint/delete), правки до ответа `draft_begin` не теряются (патчи ставятся в очередь), UTF-16 diff без разрыва суррогатных пар, строгий seq, idle-checkpoint 2 с, пороги >500 патчей/>1 МиБ, checkpoint перед сохранением/закрытием, восстановление снимка+патчей с остановкой на невалидном offset и обязательным checkpoint перед следующим append при обрыве/truncated, обработка `DRAFT_GENERATION_STALE`/`DRAFT_SEQUENCE_GAP`/`DRAFT_IO`/`DRAFT_NOT_FOUND` с локализованными предупреждениями, `discard`/`didSave`/`protect`.
+- [x] **Сохранение сессии, dirty и закрытие:** `DocumentsProvider` debounce-сохраняет сессию при изменении layout/метаданных/панелей/`draftId` (250 мс), передаёт `draftId` в `document_save/save_as` и очищает черновик после успеха; explicit discard/Reload/закрытие вкладки/области/workspace удаляет черновик; dirty-восстановленные документы остаются dirty (`forceDirty`) до сохранения/перечитывания; `flushForClose` делает `protect`/checkpoint dirty-черновиков и дожидается `session_save` до `close_ready`.
+- [x] **Автосохранение:** таймер по `settings.editor.autosave.enabled/intervalSeconds` в `DocumentsProvider`; пишутся только dirty workspace/external документы со штампом и не read-only, untitled остаётся в черновике; успешное автосохранение без toast; при `DOCUMENT_CHANGED_ON_DISK` документ ставится на паузу, показывается локализованное предупреждение, повторных попыток нет до ручного сохранения/перечитывания.
+- [x] **Настройки UI/RU-EN:** новое модальное окно `SettingsModal` (интерфейс, редактор, completion, vertical tabs, автосохранение, терминал, Git), импорт/экспорт из меню и модального окна, предупреждение о проблеме `settings.json`; все новые строки и 7 новых кодов ошибок добавлены в RU/EN с паритетом ключей/плейсхолдеров; `MenuBar` дополнен тремя пунктами «Файл».
+- [x] **Тесты:** Rust +9 session-тестов, +1 db-миграция, +4 settings-теста (итого 76/76: cat-core 73, cat-desktop 3); frontend новые `draftJournal.test.ts` (9), `sessionLayout.test.ts` (4), `App.test.tsx` (+4 интеграционных Stage 5; итого 18 файлов, 130/130). Покрыты обрыв журнала/CRC/seq, checkpoint/ошибка записи, saved-маркер, roundtrip сессии с dirty/missing, повреждённый layout, импорт/экспорт/future-settings, автосохранение/конфликт, flush при закрытии.
+- [x] **Документация/версия/проверки:** версия поднята до `0.5.0`/`v0.5.0` в `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, `tauri.conf.json`, фикстуре/ожиданиях `App.test.tsx`; обновлены README, PROGRESS и docs (ROADMAP, DATABASE, CONFIGURATION, IPC_CONTRACTS, ARCHITECTURE, MODULES, TESTING, SECURITY, Q_COMPLIANCE, RISK_REGISTER, ERROR_HANDLING, PROJECT_STRUCTURE, DEVELOPER_GUIDE, BUILD_AND_RELEASE); выполнены финальные проверки (см. таблицу ниже).
+
+### Проверки Stage 5 (после bump до 0.5.0)
+
+| Проверка | Результат |
+|---|---|
+| `npm run typecheck` | OK |
+| `npx vitest run --pool=forks --maxWorkers=1 --reporter=dot` | OK: **18 файлов, 130/130 тестов** (запуск после финальной правки `SidePanel.tsx`; 18 fork-worker, ~7 мин на машине 4 ГБ ОЗУ) |
+| `npm run build` | OK (`tsc -b` + Vite; прежние предупреждения о chunk >500 kB и dynamic import `@codemirror/language` не блокируют) |
+| `npm run check:bindings` | OK: exported bindings … `bindings are up to date` |
+| `npm run check:versions` | OK: `versions match: 0.5.0` |
+| `cargo check --workspace --all-targets` | OK |
+| `cargo test --workspace` | OK: **76/76** (`cat-core` 73, `cat-desktop` 3) |
+| `cargo fmt --all -- --check` | OK |
+| `cargo clippy --workspace --all-targets -- -D warnings` | OK (после clippy-исправлений `StoredUiRow`, `.or(Some(...))`, удаления всегда ложной проверки и тестового `from_ref`) |
+| `npx tauri build --debug --no-bundle` | OK: `target/debug/catsharp.exe` (0.5.0) |
+| Runtime CDP smoke (embedded debug, 0.5.0) | OK: первый запуск на существующей локальной БД (миграция v1→v2) показал `v0.5.0`, `Untitled 1`; ввод `stage5 smoke` → dirty, View → Split Right → 2 panes/1 tab; после graceful WM_CLOSE создан `drafts/<uuid>`; второй запуск восстановил 2 panes, `Untitled 1 •`, dirty-вкладку и текст `stage5 smoke`; версия `v0.5.0`; локальные данные приложения восстановлены из временной копии после smoke |
+| Frontend Stage 5 coverage | OK: `draftJournal.test.ts` 9, `sessionLayout.test.ts` 4, `App.test.tsx` +4 интеграционных (130/130 всего) |
+| Rust Stage 5 coverage | OK: `session.rs` 9, `db.rs` +1 миграция v1→v2/запрет будущей, `settings.rs` +4 (76/76 всего) |
+
+### Решения/ошибки Stage 5
+
+1. **SQLite schema v2:** ширина sidebar (Q-26/Q-41) и активная область не помещались в существующую `ui_state` v1; добавлена миграция v1→v2 вместо изменения v1-схемы «на месте», чтобы существующие БД обновлялись. `DB_SCHEMA_VERSION` и `AppInfo.dbSchemaVersion` стали `2`, а `settings.json` остался v1.
+2. **IPC `u32` для seq:** Specta запрещает экспортировать 64-битные типы в TypeScript; поля `nextSeq`/`lastSeq`/`validThroughSeq` и аргумент `seq` переведены на `u32`, при этом кадр журнала на диске по-прежнему хранит `seq` как `u64` (лимиты и частые checkpoint исключают практическое переполнение).
+3. **`draft_begin` и FK `recovery_drafts → documents`:** черновик может появиться до первого debounce `session_save`; `draft_begin` теперь upsert-ит строку `documents` из backend-реестра перед вставкой индекса, иначе SQLite FK отклонял бы черновик для только что открытого/нового документа.
+4. **Безопасность путей сессии:** `session_save` не принимает пути/контент; `documents` заполняются только из `FileService::persistence_record`. При старте workspace открывается по `workspace_state.root_path`, external — по `documents.file_path` через `winfs::open_external_parent` (reparse запрещён), а подмена `fileId`/отсутствие файла даёт `missing`; dirty-документ восстанавливается из черновика без `document_load`, сохраняя базовый штамп для конфликта при сохранении.
+5. **Восстановление после сбоя:** повреждённый layout/ссылки вкладок нормализуются в одну область с сохранением валидных вкладок; при битом `meta.json` читается наибольший валидный UTF-8 snapshot; `draft_read` останавливается на первом неполном/битом кадре/разрыве seq. Frontend при `truncated`/неприменимом патче делает новый checkpoint полного текста перед следующим append, чтобы не продолжать повреждённый журнал.
+6. **Очередь черновика:** `DraftJournal` вычисляет минимальный UTF-16 патч (с отступлением от разрыва суррогатных пар), держит изменения при pending `draft_begin`, сериализует append/checkpoint/delete. При `DRAFT_NOT_FOUND`/ошибке начала предупреждение показывается, а следующие правки/закрытие создают новый снимок; при успешном сохранении старый черновик удаляется backend'ом, а правки, введённые во время сохранения, запускают новый черновик.
+7. **Автосохранение:** реализовано в `DocumentsProvider` отдельным таймером, не зависит от журнала черновиков; конфликт не открывает модальный диалог автоматически (чтобы не прерывать ввод), а локализованно предупреждает и ставит документ на паузу до ручного сохранения/перечитывания. Untitled никогда не пишется в файл.
+8. **Закрытие окна:** `useCloseHandshake` перенесён из `RuntimeBridge` внутрь `DocumentsProvider`, чтобы `flushForClose` мог выполнить `protect`/checkpoint dirty-черновиков и дождаться записи `session_save`; `close_ready` отправляется в `finally` существующего обработчика даже при ошибке flush, таймаут 10 с Rust сохранён.
+9. **Настройки:** схема v1 не расширялась; неверсионированный/`schemaVersion: 0` файл мигрируется в памяти только при точной структуре, будущая версия блокирует запись, повреждённый файл не перезаписывается до явного сохранения/импорта. `export_settings` при повреждённом/будущем рабочем файле возвращает ошибку, не подменяя его дефолтами. Импорт/экспорт доступны из меню и модального окна настроек.
+10. **Тестовая среда:** полный frontend-прогон выполнен стабильной командой с одним fork-worker (`--pool=forks --maxWorkers=1`) на машине с 4 ГБ ОЗУ; `vite.config.ts` не менялся. Проверки после bump выполняются однократно; при ресурсных таймаутах фиксируется фактический результат без бесконечных повторов.
+
+### Новые/изменённые/удалённые файлы Stage 5
+
+- **Новые Rust:** `crates/cat-core/src/session.rs`, `src-tauri/src/commands/session.rs`.
+- **Новые frontend:** `src/features/session/draftJournal.ts`, `src/features/session/sessionLayout.ts`, `src/features/session/draftJournal.test.ts`, `src/features/session/sessionLayout.test.ts`, `src/features/settings/SettingsModal.tsx`, `src/services/session.ts`.
+- **Изменённые Rust/конфиг:** `crates/cat-core/src/{config,error,db,settings,files,lib}.rs`, `src-tauri/src/{state,lib,commands/{mod,settings,files,session}}.rs`, `src-tauri/build.rs`, `src-tauri/capabilities/main.json`, `Cargo.toml`, `Cargo.lock`.
+- **Изменённые frontend:** `src/App.tsx`, `src/App.test.tsx`, `src/stores/{documents,settings}.tsx`, `src/services/settings.ts`, `src/components/{AppShell,MenuBar,SidePanel}.tsx`, `src/features/files/FileTree.tsx`, `src/i18n/{en,ru}.ts`, `src/styles/components.css`, `src/bindings.ts`, `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`.
+- **Документация:** `PROGRESS.md`, `README.md`, `docs/{ROADMAP,DATABASE,CONFIGURATION,IPC_CONTRACTS,ARCHITECTURE,MODULES,TESTING,SECURITY,Q_COMPLIANCE,RISK_REGISTER,ERROR_HANDLING,PROJECT_STRUCTURE,DEVELOPER_GUIDE,BUILD_AND_RELEASE}.md`.
+- **Удалённые:** отсутствуют.
+
+### Оставшиеся ограничения Stage 5
+
+- Stage 6 «Поиск» не начат; терминал, Git, Diff, Markdown preview, диагностика/обновления и `.catbackup` backup/restore остаются последующими этапами (Stage 6–12).
+- Автосохранение не выполняет фоновый watcher: внешние изменения обнаруживаются при фокусе/сохранении/автосохранении; конфликт автосохранения ставит документ на паузу до ручного действия.
+- Неопознанные каталоги в `drafts/` (без строки `recovery_drafts`) не удаляются автоматически и будут перечисляться диагностикой Stage 12; черновики с `saved`-маркером удаляются при старте только если файл совпадает с маркером.
+- Восстановление внешнего документа, чей родительский каталог отсутствует/недоступен, оставляет метаданные `missing`, но не открывает handle; черновик при этом остаётся на диске и доступен для диагностики/ручного восстановления.
+- Для machine с 4 ГБ ОЗУ полный Vitest-прогон занимает несколько минут; использовать `--pool=forks --maxWorkers=1` (конфиг не менялся).
 
 ---
 

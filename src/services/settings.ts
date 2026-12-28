@@ -17,3 +17,21 @@ export async function saveSettings(settings: Settings): Promise<Settings> {
     throw toAppError(error);
   }
 }
+
+/** Native open dialog; `null` means cancelled. */
+export async function importSettings(): Promise<Settings | null> {
+  try {
+    return await commands.importSettings();
+  } catch (error) {
+    throw toAppError(error);
+  }
+}
+
+/** Native save dialog; returns the displayed path or `null` when cancelled. */
+export async function exportSettings(): Promise<string | null> {
+  try {
+    return await commands.exportSettings();
+  } catch (error) {
+    throw toAppError(error);
+  }
+}

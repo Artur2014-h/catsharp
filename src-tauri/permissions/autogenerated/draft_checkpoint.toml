@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-draft-checkpoint"
+description = "Enables the draft_checkpoint command without any pre-configured scope."
+commands.allow = ["draft_checkpoint"]
+
+[[permission]]
+identifier = "deny-draft-checkpoint"
+description = "Denies the draft_checkpoint command without any pre-configured scope."
+commands.deny = ["draft_checkpoint"]

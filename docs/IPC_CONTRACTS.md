@@ -2,7 +2,7 @@
 
 ## 1. Общие правила
 
-- Frontend вызывает только `invoke` через `src/services/*`; DTO и имена команд генерируются из Rust (`specta` + `tauri-specta`) в `src/bindings.ts`. `npm run check:bindings` падает при расхождении. Stage 4 добавляет `src/services/editor.ts::formatDocument` (команда `format_document`); остальные команды не менялись.
+- Frontend вызывает только `invoke` через `src/services/*`; DTO и имена команд генерируются из Rust (`specta` + `tauri-specta`) в `src/bindings.ts`. `npm run check:bindings` падает при расхождении. Stage 4 добавил `src/services/editor.ts::formatDocument`; Stage 5 добавляет `src/services/session.ts` (`bootstrap`, `sessionSave`, `draftBegin/Append/Checkpoint/Read/Delete`) и `importSettings`/`exportSettings` в `src/services/settings.ts`.
 - Если генерация несовместима с выбранной версией Tauri (проверка на этапе 1), fallback: ручные типы в `src/services/contracts.ts` + Rust-test snapshot-сериализации каждого DTO и exhaustive-проверка. Дублирование контрактов без такого fallback запрещено.
 - Все команды `async` (тяжёлая работа — `spawn_blocking`/рабочие потоки; синхронные команды Tauri выполняются на main thread и запрещены для I/O). Возврат — `Result<T, AppError>`; ошибки не передаются строками.
 - Имена команд — `snake_case`; аргументы/поля DTO — `camelCase` в TS (specta). Версионирование IPC не требуется: frontend и backend в одном бинарнике; версионируются JSON-схемы, БД и update manifest.
@@ -39,7 +39,7 @@ type AppError = {
 
 | Команда | Возврат | Назначение |
 |---|---|---|
-| `bootstrap()` | `Bootstrap { app, settings, session, workspace, systemLocale }` | Стартовые данные; контент документов загружается отдельно `document_load` |
+| `bootstrap()` | `Bootstrap { app, settings, session, workspace, systemLocale, settingsError, settingsPath }` | Стартовые данные; `session` содержит `SessionState { layout, panes, tabs, sidebarVisible, terminalVisible, sidebarWidth, activePaneId, documents: RestoredDocument[] }`; `RestoredDocument` содержит доверенные метаданные и `missing`; контент clean-документов загружается отдельно `document_load`, dirty — через `draft_read`; `settingsError`/`settingsPath` — предупреждение о повреждённом/будущем `settings.json` |
 | `app_info()` | `AppInfo` | Версия, identifier, схема БД/настроек |
 | `run_diagnostics()` | `DiagnosticsReport` | Проверка модулей/инструментов |
 | `open_log_file()` | `()` | Открыть `logs/cat.log` |
@@ -100,14 +100,21 @@ type AppError = {
 
 | Команда | Аргументы → возврат |
 |---|---|
-| `session_save(snapshot)` | `{ layout: LayoutNode, panes: PaneSnapshot[], tabs: TabSnapshot[], sidebarVisible, terminalVisible }` → `()`; backend валидирует дерево/ID/документы |
+| `session_save(snapshot)` | `{ layout: LayoutNode, panes: PaneSnapshot[], tabs: TabSnapshot[], sidebarVisible, terminalVisible, sidebarWidth?, activePaneId? }` → `()`; backend валидирует дерево/ID/документы |
 | `draft_begin(docId, text)` | → `DraftInfo { draftId, generation: 0, nextSeq: 1 }` |
-| `draft_append(draftId, generation, seq, patches)` | `patches: Vec<TextPatch { from, to, insert }>` (UTF-16 offsets CM) → `DraftAck`; seq строго следующий |
+| `draft_append(draftId, generation, seq, patches)` | `patches: Vec<TextPatch { from, to, insert }>` (UTF-16 offsets CM) → `DraftAck { generation, lastSeq, nextSeq }`; seq строго следующий |
 | `draft_checkpoint(draftId, generation, text)` | → `DraftInfo` с `generation+1` (атомарный новый snapshot/journal/meta) |
 | `draft_read(draftId)` | → `DraftRecovery { base, generation, snapshot, patches, validThroughSeq, truncated }` |
 | `draft_delete(draftId)` | → `()` (только по явному «Не сохранять»/после save) |
 
-`session_save` не принимает пути/контент. Backend сохраняет записи `documents` из собственного реестра. `TabSnapshot { tabId, docId, paneId, position, active, languageOverride?, draftId? }`.
+`session_save` не принимает пути/контент. Backend сохраняет записи `documents` из собственного реестра. `LayoutNode = { type:"pane", paneId } | { type:"split", dir:"row"|"column", a, b }`; `PaneSnapshot { paneId }`; `TabSnapshot { tabId, docId, paneId, position, active, languageOverride?, draftId? }`.
+
+**Уточнения реализации Stage 5.**
+- `session_save` валидирует: дерево без дублирующихся/пустых panes (лимит 64 панели, глубина 32), соответствие `panes` листьям дерева, уникальность `tabId`/`docId`, одну активную вкладку на непустую область, валидные `languageOverride` (19 ID), существование `docId` в реестре backend и принадлежность `draftId` тому же документу; нарушения → `SESSION_INVALID`. `sidebarWidth` нормализуется в 200–480; `activePaneId` по умолчанию — первая область. Сохранение выполняется одной SQLite-транзакцией; записи `documents` без вкладок и без черновиков удаляются.
+- `draft_begin` требует существующий `docId`, пишет `snapshot.0`/`journal.0`/`meta.json` (fsync+atomic) и индекс `recovery_drafts`; `draft_append` возвращает `DRAFT_GENERATION_STALE`/`DRAFT_SEQUENCE_GAP`/`DRAFT_CORRUPT` (битый хвост) без автоповторов; `draft_checkpoint` при ошибке записи оставляет старое поколение; `draft_read` не требует валидного `meta.json` (ищет максимальный валидный snapshot) и останавливается на первом неполном/битом кадре/разрыве seq; `draft_delete` удаляет индекс и каталог; неизвестный/невалидный UUID → `DRAFT_NOT_FOUND`.
+- IPC-поля `seq`/`nextSeq`/`validThroughSeq` используют `u32` (Specta не экспортирует BigInt-типы); формат кадра журнала на диске хранит `seq` как `u64`. Падение после `draft_begin` до строки индекса оставляет каталог-сироту (не удаляется автоматически).
+- `document_save`/`document_save_as` с `draftId` после успешной записи пользовательского файла вызывают `mark_draft_saved`: пишут `saved`-маркер `{sha256,fileId,size,mtimeMs}`, затем удаляют индекс/meta/файлы; ошибка очистки не отменяет сохранение. При старте совпавший с диском `saved`-маркер удаляет черновик, изменённый/отсутствующий файл оставляет черновик восстановимым.
+- `workspace_pick`/`workspace_close` дополнительно обновляют `workspace_state.root_path` в SQLite (путь только из Rust-диалога; renderer его не передаёт). `bootstrap.session.documents[].missing` выставляется при недоступном/подменённом (fileId) файле; сам черновик остаётся доступным через `draft_read`.
 
 ### Search
 
@@ -149,7 +156,7 @@ type AppError = {
 ### Editor / Documents (Stage 4)
 
 - `format_document(req)` — `FormatRequest { docId, text, languageId }` → `FormatResult { text, formatter }`; Rust-профили rustfmt/black/prettier; детали и ошибки — выше и `SECURITY.md` §6.2.
-- Вкладки, области (panes), язык вкладки и активная вкладка — состояние frontend-сессии в памяти (`src/features/editor/layout.ts`, `src/stores/documents.tsx`); отдельные IPC-команды для layout не вводятся (SQLite-сессия/`session_save` — Stage 5). Документы по-прежнему адресуются непрозрачным `docId`; `format_document` использует только `docId` (плюс текст/язык).
+- Вкладки, области (panes), язык вкладки и активная вкладка — состояние frontend-сессии (`src/features/editor/layout.ts`, `src/stores/documents.tsx`); отдельные IPC-команды для layout не вводятся, персистентность идёт через `session_save`/`bootstrap` (Stage 5). Документы по-прежнему адресуются непрозрачным `docId`; `format_document` использует только `docId` (плюс текст/язык).
 
 ### Settings / Backup / Editor
 
@@ -157,8 +164,8 @@ type AppError = {
 |---|---|
 | `get_settings()` | → `Settings` (при повреждённом/будущем файле — defaults в памяти без перезаписи файла) |
 | `set_settings(settings)` | полная модель → `Settings` (канонизированная); валидация и атомарная запись |
-| `import_settings()` | Rust-диалог → `Option<Settings>` |
-| `export_settings()` | Rust save-диалог → `Option<String>` (отображаемый путь) |
+| `import_settings()` | Rust-диалог → `Option<Settings>` (валидация/миграция и атомарная замена целиком; отмена → `None`) |
+| `export_settings()` | Rust save-диалог → `Option<String>` (отображаемый путь; текущая валидная модель pretty JSON) |
 | `select_backup()` | Rust-диалог, проверка архива → `Option<BackupPreview { token, appVersion, createdAt, includes }>` |
 | `apply_backup(token)` | staged restore + marker; применяется при следующем старте → `()` |
 | `format_document(req)` | `{ docId, text, languageId }` → `FormatResult { text, formatter }`; форматер выбирается по languageId, путь для edition берётся backend'ом из реестра docId |
@@ -179,4 +186,4 @@ type AppError = {
 
 ## 7. Матрица «команда → capability»
 
-Каждая команда из разделов выше (кроме `close_ready`/`restart_app` — они тоже команды и включаются) должна присутствовать в `AppManifest::commands` и в `permissions` capability как `allow-<command>`. Команда, забытая в manifest/capability, не должна быть вызываемой; тест этапа 1 проверяет, что вызов каждой команды из bindings разрешён, а незарегистрированная — отклонена.
+Каждая команда из разделов выше (кроме `close_ready`/`restart_app` — они тоже команды и включаются) должна присутствовать в `AppManifest::commands` и в `permissions` capability как `allow-<command>`. Команда, забытая в manifest/capability, не должна быть вызываемой; тест этапа 1 проверяет, что вызов каждой команды из bindings разрешён, а незарегистрированная — отклонена. Stage 5 добавил в manifest/capability: `bootstrap`, `session_save`, `draft_begin`, `draft_append`, `draft_checkpoint`, `draft_read`, `draft_delete`, `import_settings`, `export_settings`.

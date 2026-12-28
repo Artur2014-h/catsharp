@@ -44,6 +44,7 @@ type AppError = {
 - `GIT_CONFLICT` → статус с conflicted-файлами; UI не выполняет merge/rollback.
 - `DRAFT_GENERATION_STALE`/`DRAFT_SEQUENCE_GAP` → frontend выполняет новый checkpoint и продолжает; пользователю показывается предупреждение о сбое журнала.
 - `SETTINGS_SCHEMA_UNSUPPORTED`/`DB_SCHEMA_UNSUPPORTED` → данные не перезаписываются; приложение работает в ограниченном режиме или завершается с сообщением и путём к логу.
+- **Stage 5:** `DRAFT_NOT_FOUND`/`DRAFT_CORRUPT`/`DRAFT_IO` показываются предупреждением через toast, не прерывая редактирование; `DRAFT_GENERATION_STALE`/`DRAFT_SEQUENCE_GAP` вызывают перечитывание поколения и новый checkpoint (без бесконечных автоповторов); `SESSION_INVALID`/`SESSION_IO`/`DB_*` — локализованные toast/предупреждение, технические детали только в лог. При повреждённом `settings.json` UI показывает модальный диалог с `settingsPath` и локализованным сообщением; future-schema блокирует запись.
 
 ## 3. Локализация
 

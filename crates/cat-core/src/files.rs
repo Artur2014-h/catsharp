@@ -164,6 +164,50 @@ pub struct AssetBlob {
     pub content_type: &'static str,
 }
 
+/// Document metadata persisted in SQLite. Paths are populated only by the
+/// backend and never accepted from the renderer through session commands.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DocumentPersistence {
+    pub doc_id: String,
+    pub kind: DocumentKind,
+    pub workspace_rel_path: Option<String>,
+    pub file_path: Option<String>,
+    pub title: String,
+    pub encoding: TextEncoding,
+    pub eol: LineEnding,
+    pub stamp: Option<FileStamp>,
+}
+
+/// Marker written after a successful user-file save while a recovery draft is
+/// still being cleaned up (DATABASE.md §3.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedMarker {
+    pub sha256: String,
+    pub file_id: String,
+    pub size: u64,
+    pub mtime_ms: i64,
+}
+
+pub fn saved_marker_matches_stamp(stamp: &FileStamp, marker: &SavedMarker) -> bool {
+    stamp.file_id == marker.file_id
+        && stamp.sha256 == marker.sha256
+        && stamp.size.is_finite()
+        && stamp.size >= 0.0
+        && stamp.size as u64 == marker.size
+        && stamp.mtime_ms.is_finite()
+        && stamp.mtime_ms as i64 == marker.mtime_ms
+}
+
+pub fn saved_marker_from_stamp(stamp: &FileStamp) -> SavedMarker {
+    SavedMarker {
+        sha256: stamp.sha256.clone(),
+        file_id: stamp.file_id.clone(),
+        size: stamp.size.max(0.0) as u64,
+        mtime_ms: stamp.mtime_ms as i64,
+    }
+}
+
 struct Workspace {
     root: OwnedHandle,
     display_path: String,
@@ -853,6 +897,205 @@ impl FileService {
             Ok(())
         } else {
             Err(document_not_found())
+        }
+    }
+
+    // ---- Session persistence support -----------------------------------
+
+    /// Returns trusted metadata for a registered document so the session
+    /// service can persist the `documents` row without renderer paths.
+    pub fn persistence_record(&self, doc_id: &str) -> Result<DocumentPersistence, AppError> {
+        let inner = self.lock()?;
+        let entry = inner.documents.get(doc_id).ok_or_else(document_not_found)?;
+        let (workspace_rel_path, file_path) = match &entry.location {
+            Location::Workspace { rel } => (Some(rel.as_str().to_owned()), None),
+            Location::External { .. } => (None, Some(entry.display_path.clone())),
+            Location::Untitled => (None, None),
+        };
+        Ok(DocumentPersistence {
+            doc_id: entry.id.clone(),
+            kind: entry.kind(),
+            workspace_rel_path,
+            file_path,
+            title: entry.title.clone(),
+            encoding: entry.encoding,
+            eol: entry.eol,
+            stamp: entry.stamp.clone(),
+        })
+    }
+
+    /// Re-registers an untitled document restored from SQLite. No disk file
+    /// exists; unsaved content comes exclusively from the draft journal.
+    pub fn restore_untitled_document(
+        &self,
+        doc_id: &str,
+        title: &str,
+        encoding: TextEncoding,
+        eol: LineEnding,
+    ) -> Result<(), AppError> {
+        let mut inner = self.lock()?;
+        if let Some(number) = title
+            .strip_prefix("Untitled ")
+            .and_then(|value| value.trim().parse::<u64>().ok())
+        {
+            inner.next_untitled = inner.next_untitled.max(number);
+        }
+        inner.next_untitled = inner.next_untitled.max(1);
+        inner.documents.insert(
+            doc_id.to_owned(),
+            DocumentEntry {
+                id: doc_id.to_owned(),
+                location: Location::Untitled,
+                title: title.to_owned(),
+                display_path: title.to_owned(),
+                encoding,
+                eol,
+                stamp: None,
+                read_only: false,
+            },
+        );
+        Ok(())
+    }
+
+    /// Re-registers a workspace document using the trusted relative path stored
+    /// in SQLite. The file is not read here; `document_load` loads clean docs
+    /// and dirty docs restore from their draft while retaining the base stamp.
+    pub fn restore_workspace_document(
+        &self,
+        doc_id: &str,
+        rel_path: &str,
+        title: &str,
+        encoding: TextEncoding,
+        eol: LineEnding,
+        stamp: Option<FileStamp>,
+    ) -> Result<(), AppError> {
+        let rel = RelPath::parse(rel_path)?;
+        if rel.is_root() {
+            return Err(AppError::user(ErrorCode::InvalidPath)
+                .with_param("reason", "workspace document path is empty"));
+        }
+        let mut inner = self.lock()?;
+        let workspace = inner
+            .workspace
+            .as_ref()
+            .ok_or_else(|| AppError::user(ErrorCode::NoWorkspace))?;
+        let _ = &workspace.root;
+        let derived_title = rel
+            .file_name()
+            .map(|leaf| leaf.as_str().to_owned())
+            .unwrap_or_else(|| title.to_owned());
+        inner.documents.insert(
+            doc_id.to_owned(),
+            DocumentEntry {
+                id: doc_id.to_owned(),
+                location: Location::Workspace { rel: rel.clone() },
+                title: if title.is_empty() {
+                    derived_title
+                } else {
+                    title.to_owned()
+                },
+                display_path: rel.as_str().to_owned(),
+                encoding,
+                eol,
+                stamp,
+                read_only: false,
+            },
+        );
+        Ok(())
+    }
+
+    /// Re-opens an external document from the trusted path stored in SQLite.
+    /// Reparse components are rejected by `winfs::open_external_parent`.
+    pub fn restore_external_document(
+        &self,
+        doc_id: &str,
+        file_path: &str,
+        title: &str,
+        encoding: TextEncoding,
+        eol: LineEnding,
+        stamp: Option<FileStamp>,
+    ) -> Result<(), AppError> {
+        let (parent, leaf, full_path) = winfs::open_external_parent(Path::new(file_path))?;
+        let mut inner = self.lock()?;
+        inner.documents.insert(
+            doc_id.to_owned(),
+            DocumentEntry {
+                id: doc_id.to_owned(),
+                location: Location::External {
+                    parent,
+                    leaf: leaf.clone(),
+                },
+                title: if title.is_empty() {
+                    leaf.as_str().to_owned()
+                } else {
+                    title.to_owned()
+                },
+                display_path: full_path,
+                encoding,
+                eol,
+                stamp,
+                read_only: false,
+            },
+        );
+        Ok(())
+    }
+
+    /// Reports whether a restored document's backing file is unavailable
+    /// (missing, reparse/directory, or replaced by a different file identity).
+    pub fn document_file_missing(&self, doc_id: &str) -> Result<bool, AppError> {
+        let inner = self.lock()?;
+        let entry = inner.documents.get(doc_id).ok_or_else(document_not_found)?;
+        match &entry.location {
+            Location::Untitled => Ok(false),
+            Location::Workspace { rel } => {
+                let ws = inner
+                    .workspace
+                    .as_ref()
+                    .ok_or_else(|| AppError::user(ErrorCode::NoWorkspace))?;
+                match winfs::stat(&ws.root, rel) {
+                    Ok(info) => Ok(info.is_dir
+                        || info.is_reparse
+                        || entry
+                            .stamp
+                            .as_ref()
+                            .is_some_and(|stamp| stamp.file_id != info.file_id)),
+                    Err(_) => Ok(true),
+                }
+            }
+            Location::External { parent, leaf, .. } => match winfs::stat_at(parent, leaf) {
+                Ok(info) => Ok(info.is_dir
+                    || info.is_reparse
+                    || entry
+                        .stamp
+                        .as_ref()
+                        .is_some_and(|stamp| stamp.file_id != info.file_id)),
+                Err(_) => Ok(true),
+            },
+        }
+    }
+
+    /// Compares a saved marker with the current disk file without mutating the
+    /// registry base stamp. Used by startup draft reconciliation.
+    pub fn saved_marker_matches(&self, doc_id: &str, marker: &SavedMarker) -> bool {
+        let Ok(inner) = self.lock() else {
+            return false;
+        };
+        let Some(entry) = inner.documents.get(doc_id) else {
+            return false;
+        };
+        let read = match &entry.location {
+            Location::Untitled => return false,
+            Location::Workspace { rel } => {
+                let Some(ws) = inner.workspace.as_ref() else {
+                    return false;
+                };
+                winfs::read_text(&ws.root, rel)
+            }
+            Location::External { parent, leaf, .. } => winfs::read_text_at(parent, leaf),
+        };
+        match read {
+            Ok(read) => saved_marker_matches_stamp(&read.stamp, marker),
+            Err(_) => false,
         }
     }
 

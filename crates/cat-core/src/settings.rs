@@ -9,12 +9,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use specta::Type;
 
 use crate::config::SETTINGS_SCHEMA_VERSION;
 use crate::error::{AppError, ErrorCode};
 
 pub const SETTINGS_FILE_NAME: &str = "settings.json";
+const MAX_SETTINGS_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
 #[serde(rename_all = "lowercase")]
@@ -244,6 +246,70 @@ impl Settings {
     }
 }
 
+/// Result of loading settings together with the warning state used by the UI.
+#[derive(Debug, Clone)]
+pub struct SettingsLoad {
+    pub settings: Settings,
+    pub error: Option<AppError>,
+}
+
+/// Parses, migrates (in memory) and validates a settings JSON document.
+///
+/// A missing `schemaVersion` (or legacy version 0) is accepted only when the
+/// complete v1 structure is present. Future schema versions are rejected
+/// without touching any file.
+pub fn parse_settings_json(raw: &str) -> Result<Settings, AppError> {
+    if raw.len() > MAX_SETTINGS_BYTES {
+        return Err(AppError::user(ErrorCode::SettingsInvalid)
+            .with_param("reason", "settings file exceeds 1 MiB"));
+    }
+    let value: Value = serde_json::from_str(raw).map_err(|error| {
+        tracing::warn!(%error, "settings JSON is invalid");
+        AppError::user(ErrorCode::SettingsInvalid).with_param("reason", "invalid JSON schema")
+    })?;
+    let Value::Object(mut object) = value else {
+        return Err(AppError::user(ErrorCode::SettingsInvalid)
+            .with_param("reason", "root must be an object"));
+    };
+    match object.get("schemaVersion") {
+        Some(Value::Number(number)) => {
+            let Some(version) = number.as_u64() else {
+                return Err(AppError::user(ErrorCode::SettingsInvalid)
+                    .with_param("field", "schemaVersion")
+                    .with_param("reason", "must be a non-negative integer"));
+            };
+            let current = u64::from(SETTINGS_SCHEMA_VERSION);
+            if version > current {
+                return Err(AppError::user(ErrorCode::SettingsSchemaUnsupported)
+                    .with_param("schemaVersion", version.to_string()));
+            }
+            if version == 0 {
+                // Legacy v0 has the exact v1 structure without a versioned schema.
+                object.insert("schemaVersion".into(), json!(SETTINGS_SCHEMA_VERSION));
+            } else if version != current {
+                return Err(AppError::user(ErrorCode::SettingsSchemaUnsupported)
+                    .with_param("schemaVersion", version.to_string()));
+            }
+        }
+        Some(_) => {
+            return Err(AppError::user(ErrorCode::SettingsInvalid)
+                .with_param("field", "schemaVersion")
+                .with_param("reason", "must be a non-negative integer"));
+        }
+        None => {
+            // Unversioned legacy files are accepted only when their structure
+            // exactly matches v1 (serde deny_unknown_fields + validate).
+            object.insert("schemaVersion".into(), json!(SETTINGS_SCHEMA_VERSION));
+        }
+    }
+    let settings: Settings = serde_json::from_value(Value::Object(object)).map_err(|error| {
+        tracing::warn!(%error, "settings JSON does not match the schema");
+        AppError::user(ErrorCode::SettingsInvalid).with_param("reason", "invalid JSON schema")
+    })?;
+    settings.validate()?;
+    Ok(settings)
+}
+
 /// File-backed settings store. Corrupt or future-schema files are never
 /// overwritten on load; the defaults are used in memory and a warning is logged.
 #[derive(Debug, Clone)]
@@ -260,93 +326,181 @@ impl SettingsStore {
         &self.path
     }
 
-    /// Loads settings, falling back to defaults when the file is missing,
-    /// unreadable, corrupt or has an unsupported schema version.
-    pub fn load(&self) -> Settings {
+    /// Loads settings with the warning state for bootstrap/UI diagnostics.
+    pub fn load_with_error(&self) -> SettingsLoad {
         match self.try_load() {
-            Ok(settings) => settings,
+            Ok(settings) => SettingsLoad {
+                settings,
+                error: None,
+            },
             Err(error) => {
                 tracing::warn!(
                     path = %self.path.display(),
                     code = ?error.code,
                     "settings could not be loaded; using defaults without overwriting the file"
                 );
-                Settings::default()
+                SettingsLoad {
+                    settings: Settings::default(),
+                    error: Some(error),
+                }
             }
         }
     }
 
-    fn try_load(&self) -> Result<Settings, AppError> {
-        let raw = match fs::read_to_string(&self.path) {
-            Ok(raw) => raw,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Settings::default());
+    /// Loads settings, falling back to defaults when the file is missing,
+    /// unreadable, corrupt or has an unsupported schema version.
+    pub fn load(&self) -> Settings {
+        self.load_with_error().settings
+    }
+
+    fn read_raw(&self) -> Result<Option<String>, AppError> {
+        match fs::metadata(&self.path) {
+            Ok(meta) if meta.len() > MAX_SETTINGS_BYTES as u64 => {
+                return Err(AppError::user(ErrorCode::SettingsInvalid)
+                    .with_param("reason", "settings file exceeds 1 MiB"));
             }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => {
                 return Err(AppError::system_logged(
                     ErrorCode::SettingsIo,
-                    "failed to read settings.json",
+                    "failed to read settings.json metadata",
                     error,
                 ));
             }
-        };
-
-        if raw.len() > 1024 * 1024 {
+        }
+        let bytes = fs::read(&self.path).map_err(|error| {
+            AppError::system_logged(ErrorCode::SettingsIo, "failed to read settings.json", error)
+        })?;
+        if bytes.len() > MAX_SETTINGS_BYTES {
             return Err(AppError::user(ErrorCode::SettingsInvalid)
                 .with_param("reason", "settings file exceeds 1 MiB"));
         }
-
-        let settings: Settings = serde_json::from_str(&raw).map_err(|error| {
-            tracing::warn!(%error, path = %self.path.display(), "settings.json is invalid");
+        let raw = String::from_utf8(bytes).map_err(|error| {
+            tracing::warn!(%error, path = %self.path.display(), "settings.json is not UTF-8");
             AppError::user(ErrorCode::SettingsInvalid).with_param("reason", "invalid JSON schema")
         })?;
-        settings.validate()?;
-        Ok(settings)
+        Ok(Some(raw))
+    }
+
+    fn try_load(&self) -> Result<Settings, AppError> {
+        match self.read_raw()? {
+            Some(raw) => parse_settings_json(&raw),
+            None => Ok(Settings::default()),
+        }
+    }
+
+    /// Rejects overwriting a file written by a newer application version.
+    fn reject_future_existing(&self) -> Result<(), AppError> {
+        let Ok(bytes) = fs::read(&self.path) else {
+            return Ok(());
+        };
+        if bytes.len() > MAX_SETTINGS_BYTES {
+            return Ok(());
+        }
+        let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+            // Corrupt files may be replaced by an explicit user save/import.
+            return Ok(());
+        };
+        if let Some(version) = value.get("schemaVersion").and_then(Value::as_u64) {
+            if version > u64::from(SETTINGS_SCHEMA_VERSION) {
+                return Err(AppError::user(ErrorCode::SettingsSchemaUnsupported)
+                    .with_param("schemaVersion", version.to_string()));
+            }
+        }
+        Ok(())
     }
 
     /// Validates and atomically writes settings (temp file + rename).
     pub fn save(&self, settings: &Settings) -> Result<Settings, AppError> {
         settings.validate()?;
-
-        let parent = self.path.parent().ok_or_else(|| {
-            AppError::system_logged(
-                ErrorCode::SettingsIo,
-                "settings path has no parent directory",
-                self.path.display(),
-            )
-        })?;
-        fs::create_dir_all(parent).map_err(|error| {
-            AppError::system_logged(
-                ErrorCode::SettingsIo,
-                "failed to create settings directory",
-                error,
-            )
-        })?;
-
-        let mut json = serde_json::to_string_pretty(settings).map_err(|error| {
-            AppError::system_logged(ErrorCode::SettingsIo, "failed to serialize settings", error)
-        })?;
-        json.push('\n');
-
-        let tmp_path = self.path.with_extension("json.tmp");
-        if let Err(error) = write_and_sync(&tmp_path, json.as_bytes()) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(AppError::system_logged(
-                ErrorCode::SettingsIo,
-                "failed to write temporary settings file",
-                error,
-            ));
-        }
-        if let Err(error) = fs::rename(&tmp_path, &self.path) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(AppError::system_logged(
-                ErrorCode::SettingsIo,
-                "failed to replace settings file",
-                error,
-            ));
-        }
+        self.reject_future_existing()?;
+        write_settings_atomic(&self.path, settings)?;
         Ok(settings.clone())
     }
+
+    /// Reads and validates settings from a chosen file, then atomically
+    /// replaces the working settings as a whole (no merging).
+    pub fn import_from_path(&self, path: &Path) -> Result<Settings, AppError> {
+        let meta = fs::metadata(path).map_err(|error| {
+            AppError::system_logged(
+                ErrorCode::SettingsIo,
+                "failed to read imported settings",
+                error,
+            )
+        })?;
+        if meta.len() > MAX_SETTINGS_BYTES as u64 {
+            return Err(AppError::user(ErrorCode::SettingsInvalid)
+                .with_param("reason", "settings file exceeds 1 MiB"));
+        }
+        let bytes = fs::read(path).map_err(|error| {
+            AppError::system_logged(
+                ErrorCode::SettingsIo,
+                "failed to read imported settings",
+                error,
+            )
+        })?;
+        if bytes.len() > MAX_SETTINGS_BYTES {
+            return Err(AppError::user(ErrorCode::SettingsInvalid)
+                .with_param("reason", "settings file exceeds 1 MiB"));
+        }
+        let raw = String::from_utf8(bytes).map_err(|_| {
+            AppError::user(ErrorCode::SettingsInvalid).with_param("reason", "invalid JSON schema")
+        })?;
+        let settings = parse_settings_json(&raw)?;
+        self.save(&settings)
+    }
+
+    /// Writes the current valid settings model to a chosen path as pretty JSON.
+    pub fn export_to_path(&self, path: &Path) -> Result<(), AppError> {
+        let settings = self.try_load()?;
+        write_settings_atomic(path, &settings)
+    }
+}
+
+fn write_settings_atomic(path: &Path, settings: &Settings) -> Result<(), AppError> {
+    let parent = path.parent().ok_or_else(|| {
+        AppError::system_logged(
+            ErrorCode::SettingsIo,
+            "settings path has no parent directory",
+            path.display(),
+        )
+    })?;
+    fs::create_dir_all(parent).map_err(|error| {
+        AppError::system_logged(
+            ErrorCode::SettingsIo,
+            "failed to create settings directory",
+            error,
+        )
+    })?;
+
+    let mut json = serde_json::to_string_pretty(settings).map_err(|error| {
+        AppError::system_logged(ErrorCode::SettingsIo, "failed to serialize settings", error)
+    })?;
+    json.push('\n');
+
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| SETTINGS_FILE_NAME.to_owned());
+    let tmp_path = path.with_file_name(format!(".{file_name}.{}.tmp", uuid::Uuid::new_v4()));
+    if let Err(error) = write_and_sync(&tmp_path, json.as_bytes()) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(AppError::system_logged(
+            ErrorCode::SettingsIo,
+            "failed to write temporary settings file",
+            error,
+        ));
+    }
+    if let Err(error) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(AppError::system_logged(
+            ErrorCode::SettingsIo,
+            "failed to replace settings file",
+            error,
+        ));
+    }
+    Ok(())
 }
 
 fn write_and_sync(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -486,6 +640,121 @@ mod tests {
             ErrorCode::SettingsInvalid
         );
         assert!(!store.path().exists());
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn unversioned_v1_structure_migrates_in_memory() {
+        let mut value = serde_json::to_value(Settings::default()).expect("serialize defaults");
+        value
+            .as_object_mut()
+            .expect("object")
+            .remove("schemaVersion");
+        let raw = serde_json::to_string(&value).expect("serialize unversioned");
+        let parsed = parse_settings_json(&raw).expect("migrate unversioned");
+        assert_eq!(parsed, Settings::default());
+
+        // Missing fields or unknown fields make an unversioned file invalid.
+        value["unknownField"] = serde_json::json!(true);
+        let raw = serde_json::to_string(&value).expect("serialize invalid");
+        assert_eq!(
+            parse_settings_json(&raw).expect_err("unknown field").code,
+            ErrorCode::SettingsInvalid
+        );
+
+        let mut legacy = serde_json::to_value(Settings::default()).expect("serialize defaults");
+        legacy["schemaVersion"] = serde_json::json!(0);
+        let parsed =
+            parse_settings_json(&serde_json::to_string(&legacy).unwrap()).expect("migrate v0");
+        assert_eq!(parsed.schema_version, 1);
+    }
+
+    #[test]
+    fn future_file_is_not_overwritten_by_save_and_load_reports_warning() {
+        let (store, dir) = temp_store();
+        fs::create_dir_all(&dir).expect("create dir");
+        let mut value = serde_json::to_value(Settings::default()).expect("serialize defaults");
+        value["schemaVersion"] = serde_json::json!(99);
+        let raw = serde_json::to_string_pretty(&value).expect("serialize future");
+        fs::write(store.path(), &raw).expect("write future");
+
+        let loaded = store.load_with_error();
+        assert_eq!(loaded.settings, Settings::default());
+        assert_eq!(
+            loaded.error.expect("future warning").code,
+            ErrorCode::SettingsSchemaUnsupported
+        );
+        assert_eq!(
+            store
+                .save(&Settings::default())
+                .expect_err("future blocked")
+                .code,
+            ErrorCode::SettingsSchemaUnsupported
+        );
+        assert_eq!(fs::read_to_string(store.path()).unwrap(), raw);
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn import_replaces_whole_model_and_export_round_trips() {
+        let (store, dir) = temp_store();
+        fs::create_dir_all(&dir).expect("create dir");
+        let mut imported = Settings::default();
+        imported.interface.theme = ThemePreference::Dark;
+        imported.editor.autosave.enabled = true;
+        imported.editor.autosave.interval_seconds = 45;
+        imported
+            .keybindings
+            .insert("file.save".into(), "Ctrl+Shift+S".into());
+        let import_path = dir.join("import.json");
+        fs::write(
+            &import_path,
+            serde_json::to_string_pretty(&imported).unwrap(),
+        )
+        .expect("write import");
+
+        // Start from a different valid working file.
+        let mut existing = Settings::default();
+        existing.interface.theme = ThemePreference::Light;
+        store.save(&existing).expect("save initial");
+        let result = store.import_from_path(&import_path).expect("import");
+        assert_eq!(result, imported);
+        assert_eq!(store.load(), imported);
+
+        let export_path = dir.join("exported.json");
+        store.export_to_path(&export_path).expect("export");
+        let raw = fs::read_to_string(&export_path).expect("read export");
+        let exported = parse_settings_json(&raw).expect("parse export");
+        assert_eq!(exported, imported);
+        assert!(raw.contains("\n  \"editor\""));
+
+        // Invalid import never changes the working settings.
+        let bad_path = dir.join("bad.json");
+        fs::write(&bad_path, "{ not json").expect("write bad");
+        assert_eq!(
+            store
+                .import_from_path(&bad_path)
+                .expect_err("invalid import")
+                .code,
+            ErrorCode::SettingsInvalid
+        );
+        assert_eq!(store.load(), imported);
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn corrupt_settings_can_be_replaced_by_an_explicit_save() {
+        let (store, dir) = temp_store();
+        fs::create_dir_all(&dir).expect("create dir");
+        fs::write(store.path(), "{ corrupt").expect("write corrupt");
+        let loaded = store.load_with_error();
+        assert!(loaded.error.is_some());
+        assert_eq!(fs::read_to_string(store.path()).unwrap(), "{ corrupt");
+
+        let mut replacement = Settings::default();
+        replacement.interface.theme = ThemePreference::Dark;
+        store.save(&replacement).expect("explicit save");
+        assert_eq!(store.load(), replacement);
         cleanup(&dir);
     }
 }

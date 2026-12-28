@@ -10,6 +10,8 @@ export const SIDE_PANEL_KEYBOARD_STEP_LARGE = 48;
 
 export type SidePanelWidthOptions = {
   defaultWidth?: number;
+  /** Persisted preferred width restored from SQLite session state. */
+  initialWidth?: number;
   minWidth?: number;
   maxWidth?: number;
   minMainWidth?: number;
@@ -47,6 +49,11 @@ export function clampSidePanelWidth(
   return Math.min(Math.max(safeWidth, minWidth), effectiveMax);
 }
 
+function clampPreferredSidePanelWidth(width: number, minWidth: number, maxWidth: number): number {
+  const safeWidth = Number.isFinite(width) ? Math.round(width) : minWidth;
+  return Math.min(Math.max(safeWidth, minWidth), maxWidth);
+}
+
 export type ResizablePanelState = {
   width: number;
   minWidth: number;
@@ -62,11 +69,16 @@ export type ResizablePanelState = {
  */
 export function useResizablePanel(options: SidePanelWidthOptions = {}): ResizablePanelState {
   const defaultWidth = options.defaultWidth ?? SIDE_PANEL_DEFAULT_WIDTH;
+  const initialWidth = options.initialWidth;
   const minWidth = options.minWidth ?? SIDE_PANEL_MIN_WIDTH;
   const maxWidth = options.maxWidth ?? SIDE_PANEL_MAX_WIDTH;
   const minMainWidth = options.minMainWidth ?? SIDE_PANEL_MIN_MAIN_WIDTH;
 
-  const [preferredWidth, setPreferredWidth] = useState(defaultWidth);
+  const [preferredWidth, setPreferredWidth] = useState(() =>
+    initialWidth !== undefined && Number.isFinite(initialWidth)
+      ? clampPreferredSidePanelWidth(initialWidth, minWidth, maxWidth)
+      : defaultWidth,
+  );
   const [viewport, setViewport] = useState(viewportWidth);
 
   useEffect(() => {
@@ -74,6 +86,14 @@ export function useResizablePanel(options: SidePanelWidthOptions = {}): Resizabl
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
+
+  useEffect(() => {
+    if (initialWidth === undefined || !Number.isFinite(initialWidth)) return;
+    setPreferredWidth((current) => {
+      const next = clampPreferredSidePanelWidth(initialWidth, minWidth, maxWidth);
+      return next === current ? current : next;
+    });
+  }, [initialWidth, maxWidth, minWidth]);
 
   const setWidth = useCallback(
     (next: number) => {

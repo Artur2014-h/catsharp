@@ -5,16 +5,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import type {
   AppInfo,
+  Bootstrap_Serialize,
   DocSummary_Serialize,
   LoadedDocument_Serialize,
   SavedDocument,
   Settings,
+  Settings_Serialize,
 } from "./bindings";
 import { DEFAULT_SETTINGS } from "./stores/settings";
 
 const mocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
   saveSettings: vi.fn(),
+  importSettings: vi.fn(),
+  exportSettings: vi.fn(),
+  getBootstrap: vi.fn(),
+  sessionSave: vi.fn(),
+  draftBegin: vi.fn(),
+  draftAppend: vi.fn(),
+  draftCheckpoint: vi.fn(),
+  draftRead: vi.fn(),
+  draftDelete: vi.fn(),
   getAppInfo: vi.fn(),
   onCloseRequested: vi.fn(),
   acknowledgeClose: vi.fn(),
@@ -46,6 +57,17 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./services/settings", () => ({
   getSettings: mocks.getSettings,
   saveSettings: mocks.saveSettings,
+  importSettings: mocks.importSettings,
+  exportSettings: mocks.exportSettings,
+}));
+vi.mock("./services/session", () => ({
+  getBootstrap: mocks.getBootstrap,
+  saveSession: mocks.sessionSave,
+  draftBegin: mocks.draftBegin,
+  draftAppend: mocks.draftAppend,
+  draftCheckpoint: mocks.draftCheckpoint,
+  draftRead: mocks.draftRead,
+  draftDelete: mocks.draftDelete,
 }));
 vi.mock("./services/app", () => ({
   getAppInfo: mocks.getAppInfo,
@@ -84,11 +106,32 @@ vi.mock("./services/files", () => ({
 
 const appInfoFixture: AppInfo = {
   name: "cat#",
-  version: "0.4.1",
+  version: "0.5.0",
   identifier: "com.catsharp.desktop",
   settingsSchemaVersion: 1,
-  dbSchemaVersion: 1,
+  dbSchemaVersion: 2,
 };
+
+function emptyBootstrap(): Bootstrap_Serialize {
+  return {
+    app: appInfoFixture,
+    settings: structuredClone(DEFAULT_SETTINGS) as Settings_Serialize,
+    session: {
+      layout: { type: "pane", paneId: "pane-1" },
+      panes: [{ paneId: "pane-1" }],
+      tabs: [],
+      sidebarVisible: true,
+      terminalVisible: false,
+      sidebarWidth: 260,
+      activePaneId: "pane-1",
+      documents: [],
+    },
+    workspace: null,
+    systemLocale: "en-US",
+    settingsError: null,
+    settingsPath: "C:\\data\\settings.json",
+  };
+}
 
 const untitledFixture: DocSummary_Serialize = {
   docId: "doc-untitled-1",
@@ -153,6 +196,31 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.getSettings.mockResolvedValue(structuredClone(DEFAULT_SETTINGS));
   mocks.saveSettings.mockImplementation(async (settings: Settings) => settings);
+  mocks.importSettings.mockResolvedValue(null);
+  mocks.exportSettings.mockResolvedValue(null);
+  mocks.getBootstrap.mockImplementation(async () => emptyBootstrap());
+  mocks.sessionSave.mockResolvedValue(undefined);
+  mocks.draftBegin.mockImplementation(async (docId: string) => ({
+    draftId: `draft-${docId}`,
+    generation: 0,
+    nextSeq: 1,
+  }));
+  mocks.draftAppend.mockImplementation(
+    async (_draftId: string, generation: number, seq: number) => ({
+      generation,
+      lastSeq: seq,
+      nextSeq: seq + 1,
+    }),
+  );
+  mocks.draftCheckpoint.mockImplementation(
+    async (draftId: string, generation: number) => ({
+      draftId,
+      generation: generation + 1,
+      nextSeq: 1,
+    }),
+  );
+  mocks.draftRead.mockRejectedValue({ code: "DRAFT_NOT_FOUND", kind: "user", params: {} });
+  mocks.draftDelete.mockResolvedValue(undefined);
   mocks.getAppInfo.mockResolvedValue(appInfoFixture);
   mocks.onCloseRequested.mockResolvedValue(vi.fn());
   mocks.acknowledgeClose.mockResolvedValue(undefined);
@@ -315,7 +383,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Editor" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
     expect(document.querySelector(".cm-editor")).toBeTruthy();
-    expect(await screen.findByText("Version v0.4.1")).toBeTruthy();
+    expect(await screen.findByText("Version v0.5.0")).toBeTruthy();
 
     // Panel visibility is controlled from the View menu only.
     clickViewToggle("Terminal");
@@ -370,7 +438,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Редактор" })).toBeTruthy();
     expect(screen.getByText("Папка не открыта")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Открыть папку…" })).toBeTruthy();
-    expect(await screen.findByText("Версия v0.4.1")).toBeTruthy();
+    expect(await screen.findByText("Версия v0.5.0")).toBeTruthy();
     expect(document.documentElement.lang).toBe("ru");
 
     const saved = mocks.saveSettings.mock.calls[0]?.[0] as Settings;
@@ -381,7 +449,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "О программе cat#" }));
     const dialog = screen.getByRole("dialog", { name: "О программе cat#" });
     expect(dialog.textContent).toContain("Лёгкий текстовый редактор с возможностями минималистичной IDE.");
-    expect(dialog.textContent).toContain("Версия v0.4.1");
+    expect(dialog.textContent).toContain("Версия v0.5.0");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Switch back to English and verify menus/status flip back.
@@ -392,7 +460,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "English" }));
     expect(await screen.findByRole("heading", { name: "Explorer" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
-    expect(await screen.findByText("Version v0.4.1")).toBeTruthy();
+    expect(await screen.findByText("Version v0.5.0")).toBeTruthy();
     expect(document.documentElement.lang).toBe("en");
 
     const secondSave = mocks.saveSettings.mock.calls[1]?.[0] as Settings;
@@ -410,7 +478,7 @@ describe("App Stage 2 shell", () => {
 
     const dialog = screen.getByRole("dialog", { name: "About cat#" });
     expect(dialog.textContent).toContain("A lightweight text editor with minimalist IDE capabilities.");
-    expect(dialog.textContent).toContain("Version v0.4.1");
+    expect(dialog.textContent).toContain("Version v0.5.0");
     expect(document.activeElement).toBe(dialog.querySelector("[data-autofocus]"));
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -548,7 +616,7 @@ describe("App Stage 3 documents integration", () => {
       docId: "doc-notes",
       text: "hello\nworld\n",
       force: false,
-      draftId: null,
+      draftId: "draft-doc-notes",
     });
     expect((firstRequest.expectedStamp as { fileId: string }).fileId).toBe(stampFixture.fileId);
 
@@ -865,10 +933,13 @@ describe("App UI hotfix v0.3.3", () => {
       "Open File…",
       "Save",
       "Save As…",
+      "Import Settings…",
+      "Export Settings…",
+      "Settings…",
       "Reload",
       "Close document",
     ]);
-    expect(within(fileMenu).getAllByRole("separator")).toHaveLength(2);
+    expect(within(fileMenu).getAllByRole("separator")).toHaveLength(3);
 
     // Opening focuses the first enabled command; arrow/End keys move through it.
     const first = within(fileMenu).getByRole("menuitem", { name: "New File" });
@@ -897,10 +968,13 @@ describe("App UI hotfix v0.3.3", () => {
       "Открыть файл…",
       "Сохранить",
       "Сохранить как…",
+      "Импорт настроек…",
+      "Экспорт настроек…",
+      "Настройки…",
       "Перечитать",
       "Закрыть документ",
     ]);
-    expect(within(ruMenu).getAllByRole("separator")).toHaveLength(2);
+    expect(within(ruMenu).getAllByRole("separator")).toHaveLength(3);
     expect(
       (within(ruMenu).getByRole("menuitem", { name: "Перечитать" }) as HTMLButtonElement).disabled,
     ).toBe(true);
@@ -1332,7 +1406,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(aboutLogo?.querySelector("path")?.getAttribute("d")).toBe(logoPath);
     expect(dialog.querySelector("img")).toBeNull();
     expect(within(dialog).getByText("cat#")).toBeTruthy();
-    expect(dialog.textContent).toContain("Version v0.4.1");
+    expect(dialog.textContent).toContain("Version v0.5.0");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Both instances inherit the accent color through currentColor, so they
@@ -1354,7 +1428,7 @@ describe("App UI hotfix v0.3.3", () => {
       "About cat#",
     ]);
     expect(within(helpMenu).getAllByRole("separator")).toHaveLength(1);
-    const versionInfo = within(helpMenu).getByText("Version v0.4.1");
+    const versionInfo = within(helpMenu).getByText("Version v0.5.0");
     expect(versionInfo.closest("button")).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
 
@@ -1367,7 +1441,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(within(ruHelp).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "О программе cat#",
     ]);
-    const ruVersion = within(ruHelp).getByText("Версия v0.4.1");
+    const ruVersion = within(ruHelp).getByText("Версия v0.5.0");
     expect(ruVersion.closest("button")).toBeNull();
   });
 
@@ -1743,7 +1817,7 @@ describe("Stage 4 editor documents", () => {
   });
 });
 
-describe("Hotfix v0.4.1 empty tabs", () => {
+describe("Hotfix v0.5.0 empty tabs", () => {
   it("closes a clean empty tab without confirmation and shows the empty state after the last tab", async () => {
     await renderAppAndWait();
     await waitForInitialEditor();
@@ -1946,5 +2020,293 @@ describe("Hotfix v0.4.1 empty tabs", () => {
     fireEvent.click(closeButton);
     await waitFor(() => expect(screen.queryAllByRole("tab")).toHaveLength(0));
     expect(await screen.findByText("Документ не открыт")).toBeTruthy();
+  });
+});
+
+describe("Stage 5 session and settings", () => {
+  it("restores layout, tabs, panels, workspace and dirty drafts, then saves the session", async () => {
+    const bootstrap = emptyBootstrap();
+    bootstrap.workspace = { rootPath: "C:\\work\\demo" };
+    bootstrap.session = {
+      layout: {
+        type: "split",
+        dir: "row",
+        a: { type: "pane", paneId: "pane-1" },
+        b: { type: "pane", paneId: "pane-2" },
+      },
+      panes: [{ paneId: "pane-1" }, { paneId: "pane-2" }],
+      tabs: [
+        {
+          tabId: "tab-1",
+          docId: "doc-notes",
+          paneId: "pane-1",
+          position: 0,
+          active: true,
+          languageOverride: "rust",
+          draftId: null,
+        },
+        {
+          tabId: "tab-2",
+          docId: "doc-untitled-2",
+          paneId: "pane-2",
+          position: 0,
+          active: true,
+          languageOverride: null,
+          draftId: "draft-u2",
+        },
+      ],
+      sidebarVisible: true,
+      terminalVisible: true,
+      sidebarWidth: 360,
+      activePaneId: "pane-2",
+      documents: [
+        {
+          docId: "doc-notes",
+          title: "notes.txt",
+          kind: "workspace",
+          displayPath: "notes.txt",
+          encoding: "utf8",
+          eol: "lf",
+          stamp: { ...stampFixture },
+          readOnly: false,
+          missing: false,
+        },
+        {
+          docId: "doc-untitled-2",
+          title: "Untitled 2",
+          kind: "untitled",
+          displayPath: "Untitled 2",
+          encoding: "utf8",
+          eol: "crlf",
+          stamp: null,
+          readOnly: false,
+          missing: false,
+        },
+      ],
+    };
+    mocks.getBootstrap.mockResolvedValueOnce(bootstrap);
+    mocks.listWorkspace.mockResolvedValueOnce({
+      entries: [{ name: "notes.txt", relPath: "notes.txt", kind: "file" }],
+    });
+    mocks.loadDocument.mockResolvedValueOnce({ ...notesFixture });
+    mocks.draftRead.mockResolvedValueOnce({
+      base: null,
+      generation: 2,
+      snapshot: "recovered text",
+      patches: [{ from: 14, to: 14, insert: "!" }],
+      validThroughSeq: 1,
+      truncated: false,
+    });
+
+    await renderAppAndWait();
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-pane-id="pane-2"] .cm-content')?.textContent,
+      ).toContain("recovered text!"),
+    );
+    expect(document.querySelectorAll("[data-pane-id]")).toHaveLength(2);
+    expect(mocks.draftRead).toHaveBeenCalledWith("draft-u2");
+    expect(mocks.loadDocument).toHaveBeenCalledWith("doc-notes");
+    expect(screen.getByRole("tab", { name: /Untitled 2/ }).getAttribute("aria-label")).toContain(
+      "Unsaved changes",
+    );
+    expect(screen.getByRole("tab", { name: "notes.txt" }).getAttribute("aria-label")).toBe(
+      "notes.txt",
+    );
+    expect(screen.getByRole("heading", { name: "Terminal" })).toBeTruthy();
+    const aside = document.querySelector("#sidebar-panel") as HTMLElement;
+    await waitFor(() => expect(aside.style.width).toBe("360px"));
+    expect(await screen.findByRole("treeitem", { name: "notes.txt" })).toBeTruthy();
+    expect(screen.getByText("demo")).toBeTruthy();
+
+    await waitFor(() => expect(mocks.sessionSave).toHaveBeenCalled(), { timeout: 4000 });
+    const snapshot = mocks.sessionSave.mock.calls.at(-1)?.[0] as Bootstrap_Serialize["session"];
+    expect(snapshot.layout).toEqual({
+      type: "split",
+      dir: "row",
+      a: { type: "pane", paneId: "pane-1" },
+      b: { type: "pane", paneId: "pane-2" },
+    });
+    expect(snapshot.activePaneId).toBe("pane-2");
+    expect(snapshot.sidebarWidth).toBe(360);
+    expect(snapshot.terminalVisible).toBe(true);
+    expect(snapshot.tabs.find((tab) => tab.docId === "doc-untitled-2")?.draftId).toBe("draft-u2");
+    expect(snapshot.tabs.find((tab) => tab.docId === "doc-notes")?.languageOverride).toBe("rust");
+  });
+
+  it("shows a settings warning and supports settings import/export and modal editing", async () => {
+    const bootstrap = emptyBootstrap();
+    bootstrap.settingsError = {
+      code: "SETTINGS_INVALID",
+      kind: "user",
+      params: {},
+    };
+    bootstrap.settingsPath = "C:\\data\\config\\settings.json";
+    mocks.getBootstrap.mockResolvedValueOnce(bootstrap);
+    await renderAppAndWait();
+
+    const warning = await screen.findByRole("dialog", { name: "Settings file problem" });
+    expect(warning.textContent).toContain("The settings file is invalid.");
+    expect(warning.textContent).toContain("C:\\data\\config\\settings.json");
+    expect(warning.textContent).toContain("original file was not overwritten");
+    const closeButtons = within(warning).getAllByRole("button", { name: "Close" });
+    fireEvent.click(closeButtons[closeButtons.length - 1]!);
+    expect(screen.queryByRole("dialog", { name: "Settings file problem" })).toBeNull();
+
+    mocks.importSettings.mockResolvedValueOnce({
+      ...DEFAULT_SETTINGS,
+      interface: { language: "system", theme: "dark" },
+    });
+    clickFileAction("Import Settings…");
+    await waitFor(() => expect(mocks.importSettings).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Settings imported.")).toBeTruthy();
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
+
+    mocks.exportSettings.mockResolvedValueOnce("C:\\tmp\\settings-out.json");
+    clickFileAction("Export Settings…");
+    expect(await screen.findByText("Settings exported to C:\\tmp\\settings-out.json")).toBeTruthy();
+
+    clickFileAction("Settings…");
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    const autosave = within(dialog).getByLabelText("Enable autosave") as HTMLInputElement;
+    expect(autosave.checked).toBe(false);
+    fireEvent.click(autosave);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.saveSettings).toHaveBeenCalledTimes(1));
+    const saved = mocks.saveSettings.mock.calls[0]?.[0] as Settings;
+    expect(saved.interface.theme).toBe("dark");
+    expect(saved.editor.autosave.enabled).toBe(true);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
+    expect(await screen.findByText("Settings saved.")).toBeTruthy();
+  });
+
+  it("autosaves only saved dirty documents and pauses after a conflict", async () => {
+    const settings: Settings = {
+      ...structuredClone(DEFAULT_SETTINGS),
+      editor: {
+        ...structuredClone(DEFAULT_SETTINGS.editor),
+        autosave: { enabled: true, intervalSeconds: 30 },
+      },
+    };
+    mocks.getSettings.mockResolvedValue(settings);
+    const bootstrap = emptyBootstrap();
+    bootstrap.settings = settings as Settings_Serialize;
+    mocks.getBootstrap.mockResolvedValueOnce(bootstrap);
+
+    let autosaveTick: (() => void) | null = null;
+    const realSetInterval = window.setInterval.bind(window);
+    const intervalSpy = vi.spyOn(window, "setInterval").mockImplementation(((
+      handler: TimerHandler,
+      timeout?: number,
+      ...args: unknown[]
+    ) => {
+      if (timeout === 30_000 && typeof handler === "function") {
+        autosaveTick = handler as () => void;
+        return 4242 as unknown as number;
+      }
+      return realSetInterval(handler, timeout, ...args);
+    }) as typeof window.setInterval);
+    expect(intervalSpy).toBeTruthy();
+    mocks.saveDocument.mockImplementation(async (req: Record<string, unknown>) => ({
+      docId: req.docId,
+      title: "notes.txt",
+      displayPath: "notes.txt",
+      kind: "workspace",
+      encoding: "utf8",
+      eol: "lf",
+      stamp: { ...stampFixture, size: String(req.text).length },
+      readOnly: false,
+    }));
+
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    expect(autosaveTick).toBeTypeOf("function");
+    const tick = async () => {
+      await act(async () => {
+        autosaveTick?.();
+        await Promise.resolve();
+      });
+    };
+
+    // Untitled dirty buffers are never autosaved to disk (draft journal only).
+    act(() => {
+      editorView().dispatch({ changes: { from: 0, insert: "scratch" } });
+    });
+    await tick();
+    expect(mocks.saveDocument).not.toHaveBeenCalled();
+    expect(mocks.saveDocumentAs).not.toHaveBeenCalled();
+
+    await openNotesFromExplorer();
+    act(() => {
+      const view = editorView();
+      view.dispatch({ changes: { from: view.state.doc.length, insert: "world\n" } });
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /notes\.txt/ }).getAttribute("aria-label")).toContain(
+        "Unsaved changes",
+      ),
+    );
+    await tick();
+    await waitFor(() => expect(mocks.saveDocument).toHaveBeenCalledTimes(1));
+    const firstSave = mocks.saveDocument.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(firstSave.docId).toBe("doc-notes");
+    expect(firstSave.text).toBe("hello\nworld\n");
+    expect(firstSave.force).toBe(false);
+    expect(firstSave.draftId).toBe("draft-doc-notes");
+
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /notes\.txt/ }).getAttribute("aria-label")).not.toContain(
+        "Unsaved changes",
+      ),
+    );
+
+    // A conflicting external change pauses autosave for that document.
+    act(() => {
+      const view = editorView();
+      view.dispatch({ changes: { from: view.state.doc.length, insert: "!" } });
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /notes\.txt/ }).getAttribute("aria-label")).toContain(
+        "Unsaved changes",
+      ),
+    );
+    mocks.saveDocument.mockRejectedValueOnce({
+      code: "DOCUMENT_CHANGED_ON_DISK",
+      kind: "user",
+      params: {},
+    });
+    await tick();
+    const alert = await screen.findByText(/Autosave paused for/);
+    expect(alert.textContent).toContain("notes.txt");
+    expect(mocks.saveDocument).toHaveBeenCalledTimes(2);
+
+    await tick();
+    await new Promise((resolve) => window.setTimeout(resolve, 20));
+    expect(mocks.saveDocument).toHaveBeenCalledTimes(2);
+  });
+
+  it("flushes draft checkpoint and session state before acknowledging close", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    await waitFor(() => expect(mocks.onCloseRequested).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      editorView().dispatch({ changes: { from: 0, insert: "unsaved" } });
+    });
+    await waitFor(() => expect(mocks.draftBegin).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByTestId("document-title").textContent).toContain("Untitled 1"),
+    );
+
+    const handler = mocks.onCloseRequested.mock.calls[0]?.[0] as () => Promise<void>;
+    await act(async () => {
+      await handler();
+    });
+    await waitFor(() =>
+      expect(mocks.draftCheckpoint).toHaveBeenCalledWith("draft-doc-untitled-1", 0, "unsaved"),
+    );
+    expect(mocks.sessionSave).toHaveBeenCalled();
+    expect(mocks.acknowledgeClose).toHaveBeenCalledTimes(1);
   });
 });

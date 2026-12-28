@@ -15,12 +15,34 @@ export const commands = {
 	/** Stage 1 technical probe: streams three typed messages through a Tauri channel. */
 	stage1ChannelSpike: (runId: string, onEvent: Channel<Stage1ChannelMessage>, options?: InvokeOptions) => __TAURI_INVOKE<null>("stage1_channel_spike", { runId, onEvent }, options),
 	/**
+	 * Startup payload: app/settings metadata, restored session/workspace state,
+	 * and settings warnings for an explicit UI notice.
+	 */
+	bootstrap: (options?: InvokeOptions) => __TAURI_INVOKE<Bootstrap_Serialize>("bootstrap", undefined, options),
+	/**
 	 * Returns the current settings. Corrupt/unsupported files fall back to
 	 * defaults in memory without overwriting the file (see SettingsStore).
 	 */
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("get_settings", undefined, options),
 	/** Validates and persists the complete settings model. */
 	setSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("set_settings", { settings }, options),
+	/**
+	 * Native open dialog followed by validation/migration and whole-model
+	 * replacement of the working settings. Returns `None` when cancelled.
+	 */
+	importSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize | null>("import_settings", undefined, options),
+	/**
+	 * Native save dialog; writes the current valid settings model as pretty
+	 * JSON. Returns the displayed path or `None` when cancelled.
+	 */
+	exportSettings: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("export_settings", undefined, options),
+	/** Persists the validated UI/session snapshot (layout, panes, tabs, panels). */
+	sessionSave: (snapshot: SessionSnapshot_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_save", { snapshot }, options),
+	draftBegin: (docId: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<DraftInfo>("draft_begin", { docId, text }, options),
+	draftAppend: (draftId: string, generation: number, seq: number, patches: TextPatch[], options?: InvokeOptions) => __TAURI_INVOKE<DraftAck>("draft_append", { draftId, generation, seq, patches }, options),
+	draftCheckpoint: (draftId: string, generation: number, text: string, options?: InvokeOptions) => __TAURI_INVOKE<DraftInfo>("draft_checkpoint", { draftId, generation, text }, options),
+	draftRead: (draftId: string, options?: InvokeOptions) => __TAURI_INVOKE<DraftRecovery_Serialize>("draft_read", { draftId }, options),
+	draftDelete: (draftId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("draft_delete", { draftId }, options),
 	/**
 	 * Frontend acknowledges `app:close-requested` after flushing its state.
 	 * 
@@ -140,6 +162,28 @@ export type AutosaveSettings = {
 	intervalSeconds: number,
 };
 
+export type Bootstrap = Bootstrap_Serialize | Bootstrap_Deserialize;
+
+export type Bootstrap_Deserialize = {
+	app: AppInfo,
+	settings: Settings_Deserialize,
+	session: SessionState_Deserialize,
+	workspace?: WorkspaceInfo | null,
+	systemLocale: string,
+	settingsError?: AppError | null,
+	settingsPath: string,
+};
+
+export type Bootstrap_Serialize = {
+	app: AppInfo,
+	settings: Settings_Serialize,
+	session: SessionState_Serialize,
+	workspace: WorkspaceInfo | null,
+	systemLocale: string,
+	settingsError: AppError | null,
+	settingsPath: string,
+};
+
 export type CompletionSettings = {
 	enabled: boolean,
 	delayMs: number,
@@ -175,6 +219,38 @@ export type DocSummary_Serialize = {
 
 export type DocumentKind = "workspace" | "external" | "untitled";
 
+export type DraftAck = {
+	generation: number,
+	lastSeq: number,
+	nextSeq: number,
+};
+
+export type DraftInfo = {
+	draftId: string,
+	generation: number,
+	nextSeq: number,
+};
+
+export type DraftRecovery = DraftRecovery_Serialize | DraftRecovery_Deserialize;
+
+export type DraftRecovery_Deserialize = {
+	base?: FileStamp | null,
+	generation: number,
+	snapshot: string,
+	patches: TextPatch[],
+	validThroughSeq: number,
+	truncated: boolean,
+};
+
+export type DraftRecovery_Serialize = {
+	base: FileStamp | null,
+	generation: number,
+	snapshot: string,
+	patches: TextPatch[],
+	validThroughSeq: number,
+	truncated: boolean,
+};
+
 export type EditorSettings = {
 	fontSize: number,
 	tabSize: number,
@@ -195,7 +271,7 @@ export type EditorSettings = {
  *  TypeScript bindings. The catalogue grows together with the modules; the
  *  Stage 2 subset covers persistence, settings and window state.
  */
-export type ErrorCode = "INTERNAL" | "INVALID_ARGUMENT" | "DB_ERROR" | "DB_SCHEMA_UNSUPPORTED" | "DB_CORRUPT" | "SETTINGS_INVALID" | "SETTINGS_SCHEMA_UNSUPPORTED" | "SETTINGS_IO" | "NO_WORKSPACE" | "DIALOG_FAILED" | "FILE_IDENTITY_CHANGED" | "INVALID_PATH" | "INVALID_NAME" | "PATH_OUTSIDE_SCOPE" | "NOT_FOUND" | "ALREADY_EXISTS" | "IS_DIRECTORY" | "NOT_A_DIRECTORY" | "REPARSE_POINT_UNSUPPORTED" | "FILE_TOO_LARGE" | "BINARY_FILE" | "UNSUPPORTED_ENCODING" | "DOCUMENT_CHANGED_ON_DISK" | "DOCUMENT_LOCKED" | "ACCESS_DENIED" | "FS_IO" | "TRASH_FAILED" | "CROSS_VOLUME_UNSUPPORTED" | "DOCUMENT_NOT_FOUND" | "GRANT_NOT_FOUND" | "GRANT_CONSUMED" | "DOCUMENT_IO" | "FORMATTER_NOT_FOUND" | "FORMATTER_FAILED" | "FORMATTER_TIMEOUT" | "FORMATTER_CANCELLED" | "FORMATTER_OUTPUT_TOO_LARGE" | "FORMATTER_OUTPUT_INVALID" | "PROCESS_SPAWN_FAILED" | "PROCESS_OUTPUT_LIMIT" | "PROCESS_TIMEOUT" | "PROCESS_CANCELLED";
+export type ErrorCode = "INTERNAL" | "INVALID_ARGUMENT" | "DB_ERROR" | "DB_SCHEMA_UNSUPPORTED" | "DB_CORRUPT" | "SETTINGS_INVALID" | "SETTINGS_SCHEMA_UNSUPPORTED" | "SETTINGS_IO" | "NO_WORKSPACE" | "DIALOG_FAILED" | "FILE_IDENTITY_CHANGED" | "INVALID_PATH" | "INVALID_NAME" | "PATH_OUTSIDE_SCOPE" | "NOT_FOUND" | "ALREADY_EXISTS" | "IS_DIRECTORY" | "NOT_A_DIRECTORY" | "REPARSE_POINT_UNSUPPORTED" | "FILE_TOO_LARGE" | "BINARY_FILE" | "UNSUPPORTED_ENCODING" | "DOCUMENT_CHANGED_ON_DISK" | "DOCUMENT_LOCKED" | "ACCESS_DENIED" | "FS_IO" | "TRASH_FAILED" | "CROSS_VOLUME_UNSUPPORTED" | "DOCUMENT_NOT_FOUND" | "GRANT_NOT_FOUND" | "GRANT_CONSUMED" | "DOCUMENT_IO" | "FORMATTER_NOT_FOUND" | "FORMATTER_FAILED" | "FORMATTER_TIMEOUT" | "FORMATTER_CANCELLED" | "FORMATTER_OUTPUT_TOO_LARGE" | "FORMATTER_OUTPUT_INVALID" | "PROCESS_SPAWN_FAILED" | "PROCESS_OUTPUT_LIMIT" | "PROCESS_TIMEOUT" | "PROCESS_CANCELLED" | "SESSION_INVALID" | "SESSION_IO" | "DRAFT_NOT_FOUND" | "DRAFT_GENERATION_STALE" | "DRAFT_SEQUENCE_GAP" | "DRAFT_CORRUPT" | "DRAFT_IO";
 
 /**  Who is responsible for the failure and how the UI should present it. */
 export type ErrorKind = 
@@ -275,6 +351,13 @@ export type InterfaceSettings = {
 
 export type LanguagePreference = "system" | "ru" | "en";
 
+/**
+ *  Canonical layout tree stored in `ui_state.editor_layout_json` and sent by
+ *  the frontend. Split IDs are an in-memory UI detail and are regenerated on
+ *  restore.
+ */
+export type LayoutNode = { type: "pane"; paneId: string } | { type: "split"; dir: SplitDirection; a: LayoutNode; b: LayoutNode };
+
 export type LineEnding = "lf" | "crlf";
 
 export type LoadedDocument = LoadedDocument_Serialize | LoadedDocument_Deserialize;
@@ -306,6 +389,36 @@ export type LoadedDocument_Serialize = {
 };
 
 export type NewEntryKind = "file" | "dir";
+
+export type PaneSnapshot = {
+	paneId: string,
+};
+
+export type RestoredDocument = RestoredDocument_Serialize | RestoredDocument_Deserialize;
+
+export type RestoredDocument_Deserialize = {
+	docId: string,
+	title: string,
+	kind: DocumentKind,
+	displayPath: string,
+	encoding: TextEncoding,
+	eol: LineEnding,
+	stamp?: FileStamp | null,
+	readOnly: boolean,
+	missing: boolean,
+};
+
+export type RestoredDocument_Serialize = {
+	docId: string,
+	title: string,
+	kind: DocumentKind,
+	displayPath: string,
+	encoding: TextEncoding,
+	eol: LineEnding,
+	stamp: FileStamp | null,
+	readOnly: boolean,
+	missing: boolean,
+};
 
 export type SaveAsRequest = SaveAsRequest_Serialize | SaveAsRequest_Deserialize;
 
@@ -368,6 +481,52 @@ export type SavedDocument = {
 	readOnly: boolean,
 };
 
+export type SessionSnapshot = SessionSnapshot_Serialize | SessionSnapshot_Deserialize;
+
+export type SessionSnapshot_Deserialize = {
+	layout: LayoutNode,
+	panes: PaneSnapshot[],
+	tabs: TabSnapshot_Deserialize[],
+	sidebarVisible: boolean,
+	terminalVisible: boolean,
+	sidebarWidth?: number,
+	activePaneId?: string | null,
+};
+
+export type SessionSnapshot_Serialize = {
+	layout: LayoutNode,
+	panes: PaneSnapshot[],
+	tabs: TabSnapshot_Serialize[],
+	sidebarVisible: boolean,
+	terminalVisible: boolean,
+	sidebarWidth: number,
+	activePaneId: string | null,
+};
+
+export type SessionState = SessionState_Serialize | SessionState_Deserialize;
+
+export type SessionState_Deserialize = {
+	layout: LayoutNode,
+	panes: PaneSnapshot[],
+	tabs: TabSnapshot_Deserialize[],
+	sidebarVisible: boolean,
+	terminalVisible: boolean,
+	sidebarWidth: number,
+	activePaneId?: string | null,
+	documents: RestoredDocument_Deserialize[],
+};
+
+export type SessionState_Serialize = {
+	layout: LayoutNode,
+	panes: PaneSnapshot[],
+	tabs: TabSnapshot_Serialize[],
+	sidebarVisible: boolean,
+	terminalVisible: boolean,
+	sidebarWidth: number,
+	activePaneId: string | null,
+	documents: RestoredDocument_Serialize[],
+};
+
 export type Settings = Settings_Serialize | Settings_Deserialize;
 
 export type Settings_Deserialize = {
@@ -390,6 +549,8 @@ export type Settings_Serialize = {
 	keybindings: { [key in string]: string },
 };
 
+export type SplitDirection = "row" | "column";
+
 /**
  *  Temporary Stage 1 probe payload. It verifies typed Tauri channels end to end
  *  and is replaced by real streaming contracts in later roadmap stages.
@@ -401,6 +562,28 @@ export type Stage1ChannelMessage = {
 };
 
 export type StampStatus = "unchanged" | "changed" | "missing";
+
+export type TabSnapshot = TabSnapshot_Serialize | TabSnapshot_Deserialize;
+
+export type TabSnapshot_Deserialize = {
+	tabId: string,
+	docId: string,
+	paneId: string,
+	position: number,
+	active: boolean,
+	languageOverride?: string | null,
+	draftId?: string | null,
+};
+
+export type TabSnapshot_Serialize = {
+	tabId: string,
+	docId: string,
+	paneId: string,
+	position: number,
+	active: boolean,
+	languageOverride: string | null,
+	draftId: string | null,
+};
 
 export type TabsSettings = {
 	vertical: boolean,
@@ -426,6 +609,12 @@ export type TextBlob = {
 };
 
 export type TextEncoding = "utf8" | "utf8-bom" | "utf16le" | "utf16be";
+
+export type TextPatch = {
+	from: number,
+	to: number,
+	insert: string,
+};
 
 export type ThemePreference = "system" | "light" | "dark";
 

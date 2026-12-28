@@ -54,6 +54,13 @@ pub enum ErrorCode {
     ProcessOutputLimit,
     ProcessTimeout,
     ProcessCancelled,
+    SessionInvalid,
+    SessionIo,
+    DraftNotFound,
+    DraftGenerationStale,
+    DraftSequenceGap,
+    DraftCorrupt,
+    DraftIo,
 }
 
 /// Who is responsible for the failure and how the UI should present it.

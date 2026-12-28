@@ -11,7 +11,7 @@ pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Version of `settings.json` understood by this build.
 pub const SETTINGS_SCHEMA_VERSION: u32 = 1;
 /// Version of the SQLite schema understood by this build (`PRAGMA user_version`).
-pub const DB_SCHEMA_VERSION: u32 = 1;
+pub const DB_SCHEMA_VERSION: u32 = 2;
 
 /// Application metadata exposed to the frontend through the `app_info` command.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -48,14 +48,14 @@ mod tests {
         assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(info.identifier, "com.catsharp.desktop");
         assert_eq!(info.settings_schema_version, 1);
-        assert_eq!(info.db_schema_version, 1);
+        assert_eq!(info.db_schema_version, 2);
     }
 
     #[test]
     fn app_info_serializes_as_camel_case() {
         let json = serde_json::to_value(AppInfo::current()).expect("serialize app info");
         assert_eq!(json["settingsSchemaVersion"], 1);
-        assert_eq!(json["dbSchemaVersion"], 1);
+        assert_eq!(json["dbSchemaVersion"], 2);
         assert_eq!(json["name"], "cat#");
     }
 }

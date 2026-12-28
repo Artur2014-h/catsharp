@@ -1,10 +1,11 @@
 //! SQLite storage for cat# service data.
 //!
-//! Stage 2 uses `ui_state` for window geometry; the remaining tables are the
-//! approved v1 schema from DATABASE.md and are populated by later stages.
+//! Schema v1 was introduced in Stage 2; Stage 5 migrates it to v2 by adding
+//! sidebar width and active-pane persistence to `ui_state`. The remaining
+//! tables follow DATABASE.md and are populated by the session service.
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension};
@@ -74,6 +75,13 @@ CREATE INDEX idx_session_tabs_doc ON session_tabs(doc_id);
 CREATE INDEX idx_recovery_drafts_doc ON recovery_drafts(doc_id);
 "#;
 
+/// Stage 5 schema additions: sidebar width (Q-26/Q-41) and the active editor
+/// pane (needed to restore focus in arbitrary split trees).
+const MIGRATION_V2: &str = r#"
+ALTER TABLE ui_state ADD COLUMN sidebar_width INTEGER NOT NULL DEFAULT 260;
+ALTER TABLE ui_state ADD COLUMN active_pane_id TEXT;
+"#;
+
 /// Thin wrapper around a single SQLite connection (serialized by a mutex).
 /// The connection is opened and migrated once during application startup.
 pub struct Database {
@@ -87,6 +95,9 @@ impl Database {
         let mut conn = Connection::open(path).map_err(|error| {
             AppError::system_logged(ErrorCode::DbError, "failed to open app.db", error)
         })?;
+        // Reject a future schema before changing journal/connection pragmas so
+        // that opening an unsupported database never writes to it.
+        check_supported_version(&conn)?;
         configure_connection(&mut conn, true)?;
         migrate(&mut conn)?;
         Ok(Self {
@@ -167,7 +178,7 @@ impl Database {
         Ok(())
     }
 
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>, AppError> {
+    fn lock(&self) -> Result<MutexGuard<'_, Connection>, AppError> {
         self.conn.lock().map_err(|_| {
             AppError::system_logged(
                 ErrorCode::DbError,
@@ -175,6 +186,11 @@ impl Database {
                 "another thread panicked while holding the database lock",
             )
         })
+    }
+
+    /// Crate-internal connection access for session transactions.
+    pub(crate) fn lock_connection(&self) -> Result<MutexGuard<'_, Connection>, AppError> {
+        self.lock()
     }
 }
 
@@ -202,43 +218,69 @@ fn configure_connection(conn: &mut Connection, use_wal: bool) -> Result<(), AppE
     Ok(())
 }
 
-fn migrate(conn: &mut Connection) -> Result<(), AppError> {
-    let version: i64 = conn
-        .query_row("PRAGMA user_version", [], |row| row.get(0))
+fn read_user_version(conn: &Connection) -> Result<i64, AppError> {
+    conn.query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(|error| {
             AppError::system_logged(ErrorCode::DbError, "failed to read database version", error)
-        })?;
+        })
+}
 
+fn check_supported_version(conn: &Connection) -> Result<(), AppError> {
+    let version = read_user_version(conn)?;
     let target = i64::from(DB_SCHEMA_VERSION);
-    if version == target {
-        return Ok(());
-    }
     if version > target {
         return Err(AppError::system(ErrorCode::DbSchemaUnsupported)
             .with_param("found", version.to_string())
             .with_param("supported", target.to_string()));
     }
-    if version != 0 {
-        return Err(AppError::system(ErrorCode::DbSchemaUnsupported)
-            .with_param("found", version.to_string())
-            .with_param("supported", target.to_string()));
-    }
+    Ok(())
+}
 
+fn apply_migration(conn: &mut Connection, target_version: i64, sql: &str) -> Result<(), AppError> {
+    let (apply_context, commit_context) = if target_version == 1 {
+        ("failed to apply schema v1", "failed to commit schema v1")
+    } else {
+        ("failed to apply schema v2", "failed to commit schema v2")
+    };
     let transaction = conn.transaction().map_err(|error| {
         AppError::system_logged(ErrorCode::DbError, "failed to start migration", error)
     })?;
-    transaction.execute_batch(SCHEMA_V1).map_err(|error| {
-        AppError::system_logged(ErrorCode::DbError, "failed to apply schema v1", error)
-    })?;
     transaction
-        .pragma_update(None, "user_version", target)
+        .execute_batch(sql)
+        .map_err(|error| AppError::system_logged(ErrorCode::DbError, apply_context, error))?;
+    transaction
+        .pragma_update(None, "user_version", target_version)
         .map_err(|error| {
             AppError::system_logged(ErrorCode::DbError, "failed to store schema version", error)
         })?;
-    transaction.commit().map_err(|error| {
-        AppError::system_logged(ErrorCode::DbError, "failed to commit schema v1", error)
-    })?;
+    transaction
+        .commit()
+        .map_err(|error| AppError::system_logged(ErrorCode::DbError, commit_context, error))?;
     Ok(())
+}
+
+fn migrate(conn: &mut Connection) -> Result<(), AppError> {
+    let target = i64::from(DB_SCHEMA_VERSION);
+    loop {
+        let version = read_user_version(conn)?;
+        if version == target {
+            return Ok(());
+        }
+        if version > target {
+            return Err(AppError::system(ErrorCode::DbSchemaUnsupported)
+                .with_param("found", version.to_string())
+                .with_param("supported", target.to_string()));
+        }
+        match version {
+            0 => apply_migration(conn, 1, SCHEMA_V1)?,
+            1 => apply_migration(conn, 2, MIGRATION_V2)?,
+            _ => {
+                return Err(AppError::system(ErrorCode::DbSchemaUnsupported)
+                    .with_param("found", version.to_string())
+                    .with_param("supported", target.to_string()));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -287,7 +329,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("user_version");
-        assert_eq!(version, 1);
+        assert_eq!(version, 2);
         for table in [
             "app_meta",
             "ui_state",
@@ -387,11 +429,59 @@ mod tests {
             conn.pragma_update(None, "user_version", 99)
                 .expect("set future version");
         }
+        let before = fs::read(&path).expect("read future db before open");
         let error = match Database::open(&path) {
             Ok(_) => panic!("future schema must be rejected"),
             Err(error) => error,
         };
         assert_eq!(error.code, ErrorCode::DbSchemaUnsupported);
+        assert_eq!(fs::read(&path).expect("read future db after open"), before);
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn v1_fixture_migrates_to_v2_preserving_ui_state() {
+        let (path, dir) = temp_db_path();
+        {
+            let conn = Connection::open(&path).expect("create v1 fixture");
+            conn.execute_batch(SCHEMA_V1).expect("create schema v1");
+            conn.pragma_update(None, "user_version", 1).expect("set v1");
+            conn.execute(
+                "INSERT INTO ui_state
+                    (id, window_x, window_y, window_width, window_height, window_maximized,
+                     sidebar_visible, terminal_visible, editor_layout_json)
+                 VALUES (1, 10, 20, 1200, 800, 1, 0, 1,
+                         '{\"type\":\"split\",\"dir\":\"row\",\"a\":{\"type\":\"pane\",\"paneId\":\"pane-1\"},\"b\":{\"type\":\"pane\",\"paneId\":\"pane-2\"}}')",
+                [],
+            )
+            .expect("insert v1 ui_state");
+        }
+
+        let db = Database::open(&path).expect("migrate v1 to v2");
+        let window = db.load_window_state().expect("window").expect("row");
+        assert_eq!((window.x, window.y), (Some(10), Some(20)));
+        assert_eq!((window.width, window.height), (1200, 800));
+        assert!(window.maximized);
+        drop(db);
+
+        let conn = Connection::open(&path).expect("inspect migrated");
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("version");
+        assert_eq!(version, 2);
+        let (visible, terminal, width, active): (i64, i64, i64, Option<String>) = conn
+            .query_row(
+                "SELECT sidebar_visible, terminal_visible, sidebar_width, active_pane_id
+                 FROM ui_state WHERE id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("migrated ui row");
+        assert_eq!((visible, terminal, width, active), (0, 1, 260, None));
+
+        // Reopening an already migrated database is an idempotent no-op.
+        let db = Database::open(&path).expect("reopen v2");
+        assert_eq!(db.load_window_state().expect("load").unwrap().width, 1200);
         cleanup(&dir);
     }
 }

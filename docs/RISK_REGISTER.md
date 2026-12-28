@@ -8,7 +8,7 @@
 |---|---|---|---|---|---|
 | R-01 | Path traversal/TOCTOU/ADS/reparse/UNC/extended paths | Critical | Canonicalize+starts_with недостаточны: подмена каталога, ADS, device/UNC, строковое сравнение | Handle-based `WinFs`, opaque ID, лексическая валидация, reparse запрет, share modes, handle-relative rename (SECURITY §2–3) | Реализовано и проверено в Stage 3: `path.rs`/`winfs.rs`/`files.rs`, таблица path-атак и junction/reparse-тесты на Windows |
 | R-02 | Потеря/повреждение БД при backup/restore на работающем приложении | Critical | Копирование `app.db` с WAL/SHM, замена при открытом соединении | Online Backup API, staging + pending marker + restore при закрытом SQLite, сохранение старых файлов и черновиков (DATABASE §2) | Исправлено в docs; тесты — этап 5/13 |
-| R-03 | Потеря последних правок при сбое (debounce черновиков) | Critical | Пауза записи, неатомарные снимки, гонки checkpoint/save/delete | Snapshot+поколение+append-only журнал, CRC/seq, saved-маркер, честная граница гарантии (DATABASE §3) | Исправлено в docs; тесты — этап 5 |
+| R-03 | Потеря последних правок при сбое (debounce черновиков) | Critical | Пауза записи, неатомарные снимки, гонки checkpoint/save/delete | Snapshot+поколение+append-only журнал, CRC/seq, saved-маркер, честная граница гарантии (DATABASE §3) | Реализовано и проверено в Stage 5: 9 Rust-тестов session/drafts (обрыв, CRC, seq, checkpoint, saved-маркер, roundtrip) + `draftJournal.test.ts` |
 | R-04 | CSP ломает CM/xterm или слишком слаб | High | Tauri добавляет nonce к `style-src`, `'unsafe-inline'` перестаёт работать; неверный custom origin | `dangerousDisableAssetCspModification:["style-src"]`, точный CSP, `http://cat-asset.localhost` (IPC_CONTRACTS §3) | Исправлено в docs; release-проверка — этап 1 |
 | R-05 | Capabilities шире необходимого | High | `core:event:default`, app-команды доступны все по умолчанию | `AppManifest::commands` + `allow-<command>`, только event listen/unlisten | Исправлено в docs; allowlist расширяется только явными `allow-*` (Stage 3: +21 команда workspace/documents, плагин dialog в capability не добавлен) |
 | R-06 | Ограничение редактора двумя областями | High | Сужение Q-08 без основания | Split-дерево panes без численного продуктового лимита, схема layout | Исправлено в docs; этап 4 |
@@ -20,7 +20,7 @@
 | R-12 | Autosave default выдан за утверждённый | High | Q-17 не задаёт значение | Открытый вопрос; временно `enabled=false` явно помечено (CONFIGURATION §1) | Требует решения пользователя |
 | R-13 | Undo «бесконечная история» вводит в заблуждение | Medium | Память растёт с правками | Нет искусственного лимита шагов; память ограничена ресурсами; история не восстанавливается (ARCHITECTURE §5) | Исправлено в docs |
 | R-14 | Поиск «по всем файлам» не масштабируется | High | Один поток/гигантские каталоги, скрытые лимиты | Параллельный обход, backpressure, skip `.git`/binary/reparse/>4 МиБ, skipped/truncated, отмена (MODULES §5) | Исправлено в docs; этап 7 |
-| R-15 | Пути/сессия приходят из renderer | Medium | Подмена путей в `session_save`/таблицах | Backend-реестр документов и БД; renderer шлёт только ID/layout (IPC §4, DATABASE §2) | Исправлено в docs; этап 5 |
+| R-15 | Пути/сессия приходят из renderer | Medium | Подмена путей в `session_save`/таблицах | Backend-реестр документов и БД; renderer шлёт только ID/layout (IPC §4, DATABASE §2) | Реализовано и проверено в Stage 5: `SessionService` берёт метаданные из `FileService`, валидирует ID/layout/черновики, пути из SQLite переоткрываются через WinFs |
 | R-16 | Повреждённые настройки затираются | Medium | Не описано поведение | Файл сохраняется, дефолты в памяти, явное действие для перезаписи; future schema — read-only режим (CONFIGURATION §3) | Исправлено в docs |
 | R-17 | Неопределённые правила `cat-asset` | Medium | Мог стать обходом PathScope | docId в реестре, относительный путь, handle-обход, raster-only whitelist, nosniff/no-store (SECURITY §4) | Обработчик и тесты whitelist/scope/reparse реализованы в Stage 3; Markdown preview — Stage 10 |
 | R-18 | Q-40 и системные диалоги ОС | Medium | File picker/ GCM идут на языке ОС | Зафиксировано исключение; app-owned UI полностью локализован (Q_COMPLIANCE) | Требует признания пользователем (не блокирует) |
@@ -44,7 +44,7 @@
 
 | ID | Вопрос | Временное поведение | Когда нужно |
 |---|---|---|---|
-| D-01 | Autosave `enabled` и интервал по умолчанию (Q-17 не задаёт) | `false`, 30 с (помечено как временное техническое) | До релиза, желательно до этапа 5 |
+| D-01 | Autosave `enabled` и интервал по умолчанию (Q-17 не задаёт) | `false`, 30 с (помечено как временное техническое; автосохранение Stage 5 работает при включении) | До релиза (этап 15) |
 | D-02 | URL хостинга update manifest и релизных файлов | `NotConfigured` | К этапу 13/15 |
 | D-03 | Финальная иконка/брендинг | Placeholder | К этапу 15 |
 | D-04 | Нужны ли legacy-кодировки (ANSI/CP1251 и др.) | Не поддерживаются (`UNSUPPORTED_ENCODING`) | Отдельное решение, не блокирует v1 |

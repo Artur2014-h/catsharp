@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useId,
   useMemo,
   useRef,
@@ -31,6 +32,8 @@ import * as fileService from "../../services/files";
 import type { FsEntry, NewEntryKind, WorkspaceInfo } from "../../services/files";
 
 export type FileTreeProps = {
+  /** Workspace restored from the persisted session (SQLite), if any. */
+  initialWorkspace?: WorkspaceInfo | null;
   onOpenFile?: (relPath: string) => void | Promise<void>;
   onEntryRenamed?: (oldRel: string, newRel: string) => void;
   onEntryMoved?: (oldRel: string, newRel: string) => void;
@@ -150,6 +153,7 @@ function buildItems(children: Record<string, DirState>, expanded: Set<string>): 
  * calls use workspace-relative paths only.
  */
 export function FileTree({
+  initialWorkspace,
   onOpenFile,
   onEntryRenamed,
   onEntryMoved,
@@ -170,6 +174,7 @@ export function FileTree({
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState<ModalState | null>(null);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
+  const initialWorkspaceApplied = useRef(false);
 
   const reportError = useCallback(
     (error: unknown): AppError => {
@@ -204,6 +209,21 @@ export function FileTree({
       return false;
     }
   }, []);
+
+  useEffect(() => {
+    if (initialWorkspaceApplied.current || !initialWorkspace) return;
+    if (workspace) {
+      initialWorkspaceApplied.current = true;
+      return;
+    }
+    initialWorkspaceApplied.current = true;
+    setWorkspace(initialWorkspace);
+    setChildren({});
+    setExpanded(new Set());
+    setSelected(null);
+    setFocusPath(null);
+    void loadDir("");
+  }, [initialWorkspace, loadDir, workspace]);
 
   const items = useMemo(() => buildItems(children, expanded), [children, expanded]);
   const entryByPath = useMemo(() => {

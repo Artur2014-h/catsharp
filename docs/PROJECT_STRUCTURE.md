@@ -1,6 +1,6 @@
 # cat# — Структура проекта (плановая)
 
-Исходный код создан и развивается по этапам Roadmap; на 2026-12-27 завершены Stage 1–4 и hotfix v0.3.1–v0.3.3 (см. `PROGRESS.md`). Ниже — плановая структура; фактические имена файлов Stage 1–4 / hotfix: `crates/cat-core/src/{config,error,close,db,settings,window_state,path,winfs,files,process,formatters}.rs` (+ test-only `test_support.rs`), `src-tauri/src/{lib,state,window}.rs`, `src-tauri/src/commands/{mod,probe,settings,window,files,editor}.rs`, `src-tauri/icons/{icon.svg,icon.png,icon.ico}`, `src/services/{app,errors,settings,window,files,editor}.ts`, `src/stores/{settings.tsx,documents.tsx}`, `src/components/{AppShell,MenuBar,StatusBar,Toast,Modal,SidePanel,IconButton,Tooltip,icons,AnchoredPopup}.tsx`, `src/features/editor/{CodeMirrorEditor.tsx,documentDisplay.ts,layout.ts,languages.ts,completion.ts,searchPhrases.ts,editorExtensions.ts,EditorViewPool.ts,EditorWorkspace.tsx}` + тесты редактора, `src/features/files/FileTree.tsx`, `src/features/session/*`, `src/features/themes/*`, `src/i18n/{index.tsx,en.ts,ru.ts}`; dev-команда `verify:stage1` пока покрывает общий набор проверок. Отдельной панели `Toolbar` больше нет (удалена в v0.3.3).
+Исходный код создан и развивается по этапам Roadmap; на 2026-12-28 завершены Stage 1–5 и hotfix v0.3.1–v0.3.3/v0.4.1 (см. `PROGRESS.md`). Ниже — плановая структура; фактические имена файлов Stage 1–5 / hotfix: `crates/cat-core/src/{config,error,close,db,settings,session,window_state,path,winfs,files,process,formatters}.rs` (+ test-only `test_support.rs`), `src-tauri/src/{lib,state,window}.rs`, `src-tauri/src/commands/{mod,probe,settings,window,files,editor,session}.rs`, `src-tauri/icons/{icon.svg,icon.png,icon.ico}`, `src/services/{app,errors,settings,session,window,files,editor}.ts`, `src/stores/{settings.tsx,documents.tsx}`, `src/components/{AppShell,MenuBar,StatusBar,Toast,Modal,SidePanel,IconButton,Tooltip,icons,AnchoredPopup}.tsx`, `src/features/editor/{CodeMirrorEditor.tsx,documentDisplay.ts,layout.ts,languages.ts,completion.ts,searchPhrases.ts,editorExtensions.ts,EditorViewPool.ts,EditorWorkspace.tsx}` + тесты редактора, `src/features/files/FileTree.tsx`, `src/features/session/{draftJournal,sessionLayout,useCloseHandshake,closeHandshake}.ts` + тесты, `src/features/settings/SettingsModal.tsx`, `src/features/themes/*`, `src/i18n/{index.tsx,en.ts,ru.ts}`; dev-команда `verify:stage1` пока покрывает общий набор проверок. Отдельной панели `Toolbar` больше нет (удалена в v0.3.3).
 
 ```text
 cat#/
@@ -24,8 +24,8 @@ cat#/
 │        ├─ git/                      # locate repo, porcelain-парсинг, ops, branches, history, blob diff sources
 │        ├─ terminal/                 # PTY-сессия, shell-профили, batcher
 │        ├─ formatters/               # discovery и адаптеры rustfmt/black/prettier
-│        ├─ settings/                 # schema, defaults, migrations, store, import/export
-│        ├─ session/                  # session store, drafts (snapshot+journal), window restore
+│        ├─ settings.rs               # schema, defaults, migrations, store, import/export
+│        ├─ session.rs                # session store, drafts (snapshot+journal), restore/reconcile
 │        ├─ sqlite/                   # Db wrapper, PRAGMA user_version migrations, online backup
 │        ├─ backup.rs                 # .catbackup zip, staging, restore marker
 │        ├─ diagnostics.rs
@@ -57,9 +57,9 @@ cat#/
 │  │  ├─ terminal/                    # xterm, каналы
 │  │  ├─ diff/                        # MergeView, scroll sync
 │  │  ├─ markdown/                    # preview/sanitize/assets
-│  │  ├─ settings/                    # редактор настроек
+│  │  ├─ settings/                    # SettingsModal (редактор настроек)
 │  │  ├─ themes/                      # tokens.css, theme controller
-│  │  ├─ session/                     # SessionCoordinator, DraftWriter
+│  │  ├─ session/                     # DraftJournal, sessionLayout, useCloseHandshake
 │  │  ├─ diagnostics/ / updates/
 │  ├─ components/                     # MenuBar, Toast, Modal, TreeRow, Icon
 │  ├─ i18n/                           # ru.ts, en.ts, errors.ts, format.ts

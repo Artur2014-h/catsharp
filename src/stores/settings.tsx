@@ -35,6 +35,8 @@ type SettingsContextValue = {
   setTheme: (theme: ThemePreference) => Promise<SettingsUpdateResult>;
   setLanguage: (language: LanguagePreference) => Promise<SettingsUpdateResult>;
   setTabsVertical: (vertical: boolean) => Promise<SettingsUpdateResult>;
+  updateSettings: (next: Settings) => Promise<SettingsUpdateResult>;
+  applyImportedSettings: (settings: Settings) => void;
 };
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -128,10 +130,42 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     (vertical: boolean) => applyTabs({ vertical }),
     [applyTabs],
   );
+  const updateSettings = useCallback(
+    (next: Settings): Promise<SettingsUpdateResult> => {
+      settingsRef.current = next;
+      setSettingsState(next);
+      setLoadError(null);
+      return persist(next);
+    },
+    [persist],
+  );
+  const applyImportedSettings = useCallback((imported: Settings) => {
+    settingsRef.current = imported;
+    setSettingsState(imported);
+    setLoadError(null);
+  }, []);
 
   const value = useMemo<SettingsContextValue>(
-    () => ({ settings, loaded, loadError, setTheme, setLanguage, setTabsVertical }),
-    [loadError, loaded, setLanguage, setTabsVertical, setTheme, settings],
+    () => ({
+      settings,
+      loaded,
+      loadError,
+      setTheme,
+      setLanguage,
+      setTabsVertical,
+      updateSettings,
+      applyImportedSettings,
+    }),
+    [
+      applyImportedSettings,
+      loadError,
+      loaded,
+      setLanguage,
+      setTabsVertical,
+      setTheme,
+      settings,
+      updateSettings,
+    ],
   );
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;

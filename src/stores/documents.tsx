@@ -9,8 +9,13 @@ import {
   type ReactNode,
 } from "react";
 
-import type { AppError, StampStatus } from "../bindings";
+import type { AppError, RestoredDocument_Serialize, StampStatus } from "../bindings";
 import { Modal } from "../components/Modal";
+import {
+  SIDE_PANEL_DEFAULT_WIDTH,
+  SIDE_PANEL_MAX_WIDTH,
+  SIDE_PANEL_MIN_WIDTH,
+} from "../components/SidePanel";
 import { useToast } from "../components/Toast";
 import {
   activatePane as activatePaneInLayout,
@@ -36,11 +41,34 @@ import {
   resolveLanguageId,
   type LanguageId,
 } from "../features/editor/languages";
+import { DraftJournal } from "../features/session/draftJournal";
+import {
+  buildSessionSnapshot,
+  maxNumericSuffix,
+  restoreLayoutState,
+} from "../features/session/sessionLayout";
+import { useCloseHandshake } from "../features/session/useCloseHandshake";
 import { useI18n } from "../i18n";
 import { formatDocument } from "../services/editor";
 import { toAppError } from "../services/errors";
 import * as fileService from "../services/files";
-import type { DocSummary, FileStat, LoadedDocument, SavedDocument } from "../services/files";
+import type {
+  DocSummary,
+  FileStat,
+  LoadedDocument,
+  SavedDocument,
+  WorkspaceInfo,
+} from "../services/files";
+import {
+  draftAppend as draftAppendService,
+  draftBegin as draftBeginService,
+  draftCheckpoint as draftCheckpointService,
+  draftDelete as draftDeleteService,
+  draftRead as draftReadService,
+  getBootstrap,
+  saveSession as saveSessionService,
+} from "../services/session";
+import { useSettings } from "./settings";
 
 /** Files above this size require explicit confirmation before reading (Q-31). */
 export const LARGE_FILE_BYTES = 4 * 1024 * 1024;
@@ -104,7 +132,7 @@ function isPathInside(path: string, rel: string): boolean {
 }
 
 function isDirtySession(session: DocumentSession): boolean {
-  return session.text !== session.baselineText;
+  return session.forceDirty === true || session.text !== session.baselineText;
 }
 
 type DocumentSession = {
@@ -116,7 +144,11 @@ type DocumentSession = {
   baselineText: string;
   /** Incremented when the buffer must be rebuilt from text (load/reload). */
   revision: number;
+  /** Restored dirty drafts have no trusted baseline text and stay dirty until saved/reloaded. */
+  forceDirty?: boolean;
 };
+
+type SaveOutcome = "saved" | "conflict" | "failed";
 
 export type DocumentViewState = {
   document: LoadedDocument;
@@ -151,6 +183,19 @@ export type DocumentsContextValue = {
   // Tabs and split panes.
   layout: EditorLayoutState;
   documentStates: Record<string, DocumentViewState>;
+  // Persisted panel session state (SQLite ui_state).
+  sidebarVisible: boolean;
+  terminalVisible: boolean;
+  sidebarWidth: number;
+  setSidebarVisible: (visible: boolean) => void;
+  setTerminalVisible: (visible: boolean) => void;
+  toggleSidebar: () => void;
+  toggleTerminal: () => void;
+  setSidebarWidth: (width: number) => void;
+  workspace: WorkspaceInfo | null;
+  settingsError: AppError | null;
+  settingsPath: string | null;
+  dismissSettingsError: () => void;
   setTextForDocument: (docId: string, text: string) => void;
   activatePane: (paneId: PaneId) => void;
   activateTab: (paneId: PaneId, tabId: string) => void;
@@ -183,6 +228,7 @@ const DocumentsContext = createContext<DocumentsContextValue | null>(null);
 export function DocumentsProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
   const { t, formatError: formatAppError } = useI18n();
+  const { settings } = useSettings();
 
   const [sessions, setSessionsState] = useState<Record<string, DocumentSession>>({});
   const sessionsRef = useRef<Record<string, DocumentSession>>({});
@@ -199,6 +245,78 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
   const [busy, setBusyState] = useState(false);
   const busyRef = useRef(false);
   const stampStatusRef = useRef<StampStatus>("unchanged");
+
+  // Persisted panel/session state.
+  const [sidebarVisible, setSidebarVisibleState] = useState(true);
+  const sidebarVisibleRef = useRef(true);
+  const [terminalVisible, setTerminalVisibleState] = useState(false);
+  const terminalVisibleRef = useRef(false);
+  const [sidebarWidth, setSidebarWidthState] = useState(SIDE_PANEL_DEFAULT_WIDTH);
+  const sidebarWidthRef = useRef(SIDE_PANEL_DEFAULT_WIDTH);
+  const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
+  const [settingsError, setSettingsError] = useState<AppError | null>(null);
+  const [settingsPath, setSettingsPath] = useState<string | null>(null);
+  const [sessionReady, setSessionReady] = useState(false);
+  const sessionReadyRef = useRef(false);
+
+  const setSidebarVisible = useCallback((visible: boolean) => {
+    sidebarVisibleRef.current = visible;
+    setSidebarVisibleState(visible);
+  }, []);
+  const setTerminalVisible = useCallback((visible: boolean) => {
+    terminalVisibleRef.current = visible;
+    setTerminalVisibleState(visible);
+  }, []);
+  const toggleSidebar = useCallback(
+    () => setSidebarVisible(!sidebarVisibleRef.current),
+    [setSidebarVisible],
+  );
+  const toggleTerminal = useCallback(
+    () => setTerminalVisible(!terminalVisibleRef.current),
+    [setTerminalVisible],
+  );
+  const setSidebarWidth = useCallback((width: number) => {
+    const clamped = Math.max(
+      SIDE_PANEL_MIN_WIDTH,
+      Math.min(SIDE_PANEL_MAX_WIDTH, Math.round(Number.isFinite(width) ? width : SIDE_PANEL_DEFAULT_WIDTH)),
+    );
+    sidebarWidthRef.current = clamped;
+    setSidebarWidthState(clamped);
+  }, []);
+  const dismissSettingsError = useCallback(() => setSettingsError(null), []);
+
+  const [draftIds, setDraftIdsState] = useState<Record<string, string>>({});
+  const draftIdsRef = useRef<Record<string, string>>({});
+  const syncDraftIds = useCallback((next: Record<string, string>) => {
+    draftIdsRef.current = next;
+    setDraftIdsState(next);
+  }, []);
+
+  const scheduleSessionSaveRef = useRef<() => void>(() => {});
+  const sessionSaveTimerRef = useRef<number | null>(null);
+  const sessionSaveChainRef = useRef<Promise<void>>(Promise.resolve());
+
+  const onDraftChangedRef = useRef<(docId: string, draftId: string | null) => void>(() => {});
+  const onDraftWarningRef = useRef<(error: unknown) => void>(() => {});
+  const journalRef = useRef<DraftJournal | null>(null);
+  if (!journalRef.current) {
+    journalRef.current = new DraftJournal(
+      {
+        begin: draftBeginService,
+        append: draftAppendService,
+        checkpoint: draftCheckpointService,
+        read: draftReadService,
+        remove: draftDeleteService,
+      },
+      {
+        onDraftChanged: (docId, draftId) => onDraftChangedRef.current(docId, draftId),
+        onWarning: (error) => onDraftWarningRef.current(error),
+      },
+    );
+  }
+  const journal = journalRef.current;
+  const autosaveInFlightRef = useRef<Set<string>>(new Set());
+  const autosavePausedRef = useRef<Set<string>>(new Set());
 
   const [modalState, setModalState] = useState<ModalState | null>(null);
   const modalRef = useRef<ModalState | null>(null);
@@ -248,6 +366,71 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     },
     [formatAppError, toast],
   );
+
+  onDraftChangedRef.current = (docId: string, draftId: string | null) => {
+    const next = { ...draftIdsRef.current };
+    if (draftId) next[docId] = draftId;
+    else delete next[docId];
+    draftIdsRef.current = next;
+    setDraftIdsState(next);
+    scheduleSessionSaveRef.current();
+  };
+  onDraftWarningRef.current = (error: unknown) => {
+    toast.warning(formatAppError(toAppError(error)));
+  };
+
+  const enqueueSessionSave = useCallback((): Promise<void> => {
+    if (!sessionReadyRef.current) return Promise.resolve();
+    const run = sessionSaveChainRef.current.then(async () => {
+      if (!sessionReadyRef.current) return;
+      try {
+        const snapshot = buildSessionSnapshot(
+          layoutRef.current,
+          sidebarVisibleRef.current,
+          terminalVisibleRef.current,
+          sidebarWidthRef.current,
+          draftIdsRef.current,
+        );
+        await saveSessionService(snapshot);
+      } catch (error) {
+        const normalized = toAppError(error);
+        console.error("cat# failed to save session state", normalized);
+        toast.error(formatAppError(normalized));
+      }
+    });
+    sessionSaveChainRef.current = run.catch(() => {});
+    return run;
+  }, [formatAppError, toast]);
+
+  const scheduleSessionSave = useCallback(() => {
+    if (!sessionReadyRef.current) return;
+    if (sessionSaveTimerRef.current !== null) {
+      window.clearTimeout(sessionSaveTimerRef.current);
+    }
+    sessionSaveTimerRef.current = window.setTimeout(() => {
+      sessionSaveTimerRef.current = null;
+      void enqueueSessionSave();
+    }, 250);
+  }, [enqueueSessionSave]);
+  scheduleSessionSaveRef.current = scheduleSessionSave;
+
+  const flushForClose = useCallback(async () => {
+    if (sessionSaveTimerRef.current !== null) {
+      window.clearTimeout(sessionSaveTimerRef.current);
+      sessionSaveTimerRef.current = null;
+    }
+    for (const session of Object.values(sessionsRef.current)) {
+      if (!isDirtySession(session)) continue;
+      try {
+        await journalRef.current?.protect(session.document.docId, session.text);
+      } catch (error) {
+        console.warn("cat# failed to protect draft before close", error);
+      }
+    }
+    await enqueueSessionSave();
+  }, [enqueueSessionSave]);
+
+  useCloseHandshake(flushForClose);
 
   const showModal = useCallback((state: ModalState) => {
     modalRef.current = state;
@@ -364,9 +547,10 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       if (closeOnBackend) {
         for (const id of removeSet) void fileService.closeDocument(id).catch(() => {});
       }
+      for (const id of removeSet) void journal.discard(id);
       return true;
     },
-    [removeLayoutTabs, syncSessions],
+    [journal, removeLayoutTabs, syncSessions],
   );
 
   const adoptLoadedDocument = useCallback(
@@ -434,41 +618,174 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     [askLargeFile, reportError],
   );
 
-  // Create the initial untitled document once so the editor is ready to type.
+  const createInitialUntitled = useCallback(async () => {
+    const summary = await fileService.createUntitledDocument();
+    if (Object.keys(sessionsRef.current).length > 0) {
+      void fileService.closeDocument(summary.docId).catch(() => {});
+      return;
+    }
+    const loaded = summaryToLoaded(summary);
+    const session: DocumentSession = {
+      document: loaded,
+      text: "",
+      baselineText: "",
+      revision: 1,
+    };
+    syncSessions({ ...sessionsRef.current, [loaded.docId]: session });
+    const tab: EditorTab = {
+      id: nextTabId(),
+      docId: loaded.docId,
+      languageOverride: null,
+    };
+    updateLayout((current) => insertTab(current, current.activePaneId, tab));
+    recordActivation(loaded.docId);
+  }, [nextTabId, recordActivation, syncSessions, updateLayout]);
+
+  // Startup bootstrap: restore workspace, panels, layout/tabs and dirty drafts.
   useEffect(() => {
     let cancelled = false;
-    fileService
-      .createUntitledDocument()
-      .then((summary) => {
-        if (cancelled || Object.keys(sessionsRef.current).length > 0) {
-          void fileService.closeDocument(summary.docId).catch(() => {});
-          return;
+
+    const restoredToLoaded = (doc: RestoredDocument_Serialize): LoadedDocument => ({
+      docId: doc.docId,
+      title: doc.title,
+      displayPath: doc.displayPath,
+      kind: doc.kind,
+      text: "",
+      encoding: doc.encoding,
+      eol: doc.eol,
+      stamp: doc.stamp,
+      readOnly: doc.readOnly,
+    });
+
+    const applyBootstrap = async () => {
+      let boot: Awaited<ReturnType<typeof getBootstrap>> | null = null;
+      try {
+        boot = await getBootstrap();
+      } catch (error) {
+        if (!cancelled) {
+          console.error("cat# bootstrap failed; starting with defaults", error);
+          toast.warning(formatAppError(toAppError(error)));
         }
-        const loaded = summaryToLoaded(summary);
-        const session: DocumentSession = {
-          document: loaded,
-          text: "",
-          baselineText: "",
-          revision: 1,
-        };
-        syncSessions({ ...sessionsRef.current, [loaded.docId]: session });
-        const tab: EditorTab = {
-          id: nextTabId(),
-          docId: loaded.docId,
-          languageOverride: null,
-        };
-        updateLayout((current) =>
-          insertTab(current, current.activePaneId, tab),
-        );
-        recordActivation(loaded.docId);
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) console.error("cat# failed to create the initial untitled document", error);
-      });
+      }
+      if (cancelled) return;
+
+      if (boot) {
+        setWorkspace(boot.workspace);
+        setSettingsError(boot.settingsError ?? null);
+        setSettingsPath(boot.settingsPath ?? null);
+        setSidebarVisible(boot.session.sidebarVisible);
+        setTerminalVisible(boot.session.terminalVisible);
+        setSidebarWidth(boot.session.sidebarWidth);
+
+        const restoredLayout = restoreLayoutState(boot.session);
+        const docsById = new Map(boot.session.documents.map((doc) => [doc.docId, doc]));
+        const nextSessions: Record<string, DocumentSession> = {};
+        const nextDraftIds: Record<string, string> = {};
+        let missingCount = 0;
+        const seenDocs = new Set<string>();
+
+        for (const tab of boot.session.tabs) {
+          if (seenDocs.has(tab.docId)) continue;
+          seenDocs.add(tab.docId);
+          const base = docsById.get(tab.docId);
+          if (!base) continue;
+          let loaded = restoredToLoaded(base);
+          let text = "";
+          let baselineText = "";
+          let forceDirty = false;
+
+          if (tab.draftId) {
+            nextDraftIds[tab.docId] = tab.draftId;
+            try {
+              const restored = await journal.restore(tab.docId, tab.draftId);
+              if (cancelled) return;
+              text = restored.text;
+              baselineText = "";
+              forceDirty = true;
+              if (restored.truncated) {
+                toast.warning(t("documents.draftTruncated", { name: base.title }));
+              }
+            } catch (error) {
+              if (cancelled) return;
+              forceDirty = true;
+              toast.warning(formatAppError(toAppError(error)));
+            }
+          } else if (base.missing) {
+            missingCount += 1;
+          } else {
+            try {
+              const fromDisk = await fileService.loadDocument(tab.docId);
+              if (cancelled) return;
+              loaded = fromDisk;
+              text = fromDisk.text;
+              baselineText = fromDisk.text;
+            } catch (error) {
+              if (cancelled) return;
+              missingCount += 1;
+              console.warn("cat# failed to reload restored document", tab.docId, error);
+            }
+          }
+          nextSessions[tab.docId] = {
+            document: loaded,
+            text,
+            baselineText,
+            revision: 1,
+            forceDirty,
+          };
+        }
+        if (cancelled) return;
+
+        if (boot.session.tabs.length === 0) {
+          try {
+            await createInitialUntitled();
+          } catch (error) {
+            console.error("cat# failed to create the initial untitled document", error);
+          }
+        } else {
+          tabCounterRef.current = Math.max(
+            tabCounterRef.current,
+            maxNumericSuffix(Object.keys(restoredLayout.tabs), "tab-"),
+          );
+          paneCounterRef.current = Math.max(
+            paneCounterRef.current,
+            maxNumericSuffix(Object.keys(restoredLayout.panes), "pane-"),
+          );
+          layoutRef.current = restoredLayout;
+          setLayoutState(restoredLayout);
+          syncSessions(nextSessions);
+          syncDraftIds(nextDraftIds);
+          activeOrderRef.current = Object.values(restoredLayout.panes).flatMap((pane) => {
+            const active = pane.activeTabId ? restoredLayout.tabs[pane.activeTabId] : null;
+            return active ? [active.docId] : [];
+          });
+        }
+        if (missingCount > 0) {
+          toast.warning(t("documents.restoreMissing", { count: missingCount }));
+        }
+      } else {
+        try {
+          await createInitialUntitled();
+        } catch (error) {
+          console.error("cat# failed to create the initial untitled document", error);
+        }
+      }
+      if (cancelled) return;
+      sessionReadyRef.current = true;
+      setSessionReady(true);
+    };
+
+    void applyBootstrap();
     return () => {
       cancelled = true;
+      if (sessionSaveTimerRef.current !== null) {
+        window.clearTimeout(sessionSaveTimerRef.current);
+        sessionSaveTimerRef.current = null;
+      }
+      void journalRef.current?.dispose();
     };
-  }, [nextTabId, recordActivation, syncSessions, updateLayout]);
+    // Mount-only startup restore; all mutable state is read through refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const openWorkspaceFile = useCallback(
     async (relPath: string) => {
@@ -550,18 +867,21 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       const loaded = await fileService.loadDocument(docId);
       const current = sessionsRef.current[docId];
       if (!current) return;
+      await journal.discard(docId);
+      autosavePausedRef.current.delete(docId);
       const updated: DocumentSession = {
         document: loaded,
         text: loaded.text,
         baselineText: loaded.text,
         revision: current.revision + 1,
+        forceDirty: false,
       };
       syncSessions({ ...sessionsRef.current, [docId]: updated });
       toast.info(t("documents.toast.reloaded", { name: loaded.title }));
     } catch (error) {
       reportError(error);
     }
-  }, [getActiveSession, reportError, syncSessions, t, toast]);
+  }, [getActiveSession, journal, reportError, syncSessions, t, toast]);
 
   const reload = useCallback(async () => {
     const session = getActiveSession();
@@ -584,23 +904,31 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     const docId = session.document.docId;
     const textToSave = session.text;
     try {
+      await journal.checkpoint(docId);
+      const draftId = journal.getDraftId(docId);
       const saved = await fileService.saveDocumentAs({
         docId,
         text: textToSave,
         encoding: session.document.encoding,
         eol: session.document.eol,
-        draftId: null,
+        draftId,
         suggestedName: session.document.title,
       });
       if (!saved) return;
       const current = sessionsRef.current[docId];
-      if (!current) return;
+      if (!current) {
+        journal.didSave(docId, textToSave, textToSave);
+        return;
+      }
       const updated: DocumentSession = {
         ...current,
         document: applySaved(current.document, saved),
         baselineText: textToSave,
+        forceDirty: false,
       };
       syncSessions({ ...sessionsRef.current, [docId]: updated });
+      journal.didSave(docId, textToSave, current.text);
+      autosavePausedRef.current.delete(docId);
       stampStatusRef.current = "unchanged";
       toast.success(t("documents.toast.saved", { name: saved.title }));
     } catch (error) {
@@ -608,14 +936,24 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     } finally {
       end();
     }
-  }, [begin, end, getActiveSession, reportError, syncSessions, t, toast]);
+  }, [begin, end, getActiveSession, journal, reportError, syncSessions, t, toast]);
 
-  const saveInternal = useCallback(
-    async (force: boolean): Promise<"saved" | "conflict" | "failed"> => {
-      const session = getActiveSession();
+  const saveDocumentById = useCallback(
+    async (
+      docId: string,
+      force: boolean,
+      options: { silentSuccess?: boolean } = {},
+    ): Promise<SaveOutcome> => {
+      const session = sessionsRef.current[docId];
       if (!session) return "failed";
-      const docId = session.document.docId;
+      if (session.document.kind === "untitled") return "failed";
+      if (session.document.readOnly) {
+        reportError(userError("ACCESS_DENIED"));
+        return "failed";
+      }
       const textToSave = session.text;
+      await journal.checkpoint(docId);
+      const draftId = journal.getDraftId(docId);
       try {
         const saved = await fileService.saveDocument({
           docId,
@@ -624,27 +962,39 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
           eol: session.document.eol,
           expectedStamp: session.document.stamp,
           force,
-          draftId: null,
+          draftId,
         });
         const current = sessionsRef.current[docId];
-        if (!current) return "failed";
+        if (!current) {
+          journal.didSave(docId, textToSave, textToSave);
+          return "saved";
+        }
         const updated: DocumentSession = {
           ...current,
           document: applySaved(current.document, saved),
           baselineText: textToSave,
+          forceDirty: false,
         };
         syncSessions({ ...sessionsRef.current, [docId]: updated });
+        journal.didSave(docId, textToSave, current.text);
+        autosavePausedRef.current.delete(docId);
         stampStatusRef.current = "unchanged";
-        toast.success(t("documents.toast.saved", { name: saved.title }));
+        if (!options.silentSuccess) {
+          toast.success(t("documents.toast.saved", { name: saved.title }));
+        }
         return "saved";
       } catch (error) {
         const normalized = toAppError(error);
         if (normalized.code === "DOCUMENT_CHANGED_ON_DISK") return "conflict";
-        toast.error(formatAppError(normalized));
+        if (!options.silentSuccess) {
+          toast.error(formatAppError(normalized));
+        } else {
+          console.warn("cat# autosave failed", normalized);
+        }
         return "failed";
       }
     },
-    [formatAppError, getActiveSession, syncSessions, t, toast],
+    [formatAppError, journal, reportError, syncSessions, t, toast],
   );
 
   const save = useCallback(async () => {
@@ -658,21 +1008,23 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       reportError(userError("ACCESS_DENIED"));
       return;
     }
+    const docId = session.document.docId;
     if (!begin()) return;
     try {
-      const result = await saveInternal(false);
+      const result = await saveDocumentById(docId, false);
       if (result !== "conflict") return;
       // Explicit user choice is required before overwriting; no auto-retry.
-      const choice = await askConflict(getActiveSession()?.document.title ?? session.document.title);
+      const title = sessionsRef.current[docId]?.document.title ?? session.document.title;
+      const choice = await askConflict(title);
       if (choice === "overwrite") {
-        await saveInternal(true);
+        await saveDocumentById(docId, true);
       } else if (choice === "reload") {
         await reloadInternal();
       }
     } finally {
       end();
     }
-  }, [askConflict, begin, end, getActiveSession, reloadInternal, reportError, saveAs, saveInternal]);
+  }, [askConflict, begin, end, getActiveSession, reloadInternal, reportError, saveAs, saveDocumentById]);
 
   const closeTab = useCallback(
     async (paneId: PaneId, tabId: string) => {
@@ -693,6 +1045,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       }
       if (!begin()) return;
       try {
+        await journal.discard(session.document.docId);
         try {
           await fileService.closeDocument(session.document.docId);
         } catch (error) {
@@ -705,7 +1058,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
         end();
       }
     },
-    [askDiscard, begin, end, removeLayoutTabs, removeSessions, reportError],
+    [askDiscard, begin, end, journal, removeLayoutTabs, removeSessions, reportError],
   );
 
   const close = useCallback(async () => {
@@ -782,6 +1135,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       if (!begin()) return;
       try {
         for (const docId of docIds) {
+          await journal.discard(docId);
           try {
             await fileService.closeDocument(docId);
           } catch (error) {
@@ -796,7 +1150,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
         end();
       }
     },
-    [askDiscard, begin, end, removeSessions, reportError, updateLayout],
+    [askDiscard, begin, end, journal, removeSessions, reportError, updateLayout],
   );
 
   const setTabLanguage = useCallback(
@@ -847,8 +1201,13 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       if (!current || current.text === next) return;
       const updated: DocumentSession = { ...current, text: next };
       syncSessions({ ...sessionsRef.current, [docId]: updated });
+      if (!current.forceDirty && next === current.baselineText) {
+        void journal.discard(docId);
+      } else {
+        journal.textChanged(docId, next);
+      }
     },
-    [syncSessions],
+    [journal, syncSessions],
   );
 
   const setText = useCallback(
@@ -958,6 +1317,87 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("focus", onFocus);
   }, [getActiveSession, getActiveTab, t, toast]);
 
+  // Autosave writes only saved workspace/external documents and only while
+  // their base stamp is unchanged; conflicts pause autosave for that document.
+  const runAutosave = useCallback(async () => {
+    if (busyRef.current || !sessionReadyRef.current) return;
+    const candidates = Object.values(sessionsRef.current).filter(
+      (session) =>
+        isDirtySession(session) &&
+        session.document.kind !== "untitled" &&
+        session.document.stamp !== null &&
+        !session.document.readOnly &&
+        !autosavePausedRef.current.has(session.document.docId) &&
+        !autosaveInFlightRef.current.has(session.document.docId),
+    );
+    for (const session of candidates) {
+      if (busyRef.current) break;
+      const docId = session.document.docId;
+      if (!sessionsRef.current[docId]) continue;
+      autosaveInFlightRef.current.add(docId);
+      try {
+        const result = await saveDocumentById(docId, false, { silentSuccess: true });
+        if (result === "conflict") {
+          autosavePausedRef.current.add(docId);
+          toast.warning(t("documents.autosavePaused", { name: session.document.title }));
+        }
+      } finally {
+        autosaveInFlightRef.current.delete(docId);
+      }
+    }
+  }, [saveDocumentById, t, toast]);
+
+  useEffect(() => {
+    const autosave = settings.editor.autosave;
+    if (!autosave.enabled) return;
+    const intervalMs = Math.max(5, autosave.intervalSeconds) * 1000;
+    const timer = window.setInterval(() => {
+      void runAutosave();
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [runAutosave, settings.editor.autosave.enabled, settings.editor.autosave.intervalSeconds]);
+
+  const metadataSignature = useMemo(
+    () =>
+      Object.keys(sessions)
+        .sort()
+        .map((docId) => {
+          const doc = sessions[docId]?.document;
+          if (!doc) return docId;
+          const stamp = doc.stamp;
+          return [
+            docId,
+            doc.title,
+            doc.displayPath,
+            doc.kind,
+            doc.encoding,
+            doc.eol,
+            doc.readOnly ? "1" : "0",
+            stamp?.fileId ?? "",
+            stamp?.size ?? "",
+            stamp?.mtimeMs ?? "",
+            stamp?.sha256 ?? "",
+          ].join("\u0001");
+        })
+        .join("\u0002"),
+    [sessions],
+  );
+  const draftIdSignature = useMemo(() => JSON.stringify(draftIds), [draftIds]);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    scheduleSessionSave();
+  }, [
+    draftIdSignature,
+    layout,
+    metadataSignature,
+    scheduleSessionSave,
+    sessionReady,
+    sidebarVisible,
+    sidebarWidth,
+    terminalVisible,
+  ]);
+
   const activeTab = activeTabOfPane(layout, layout.activePaneId);
   const activeSession = activeTab ? sessions[activeTab.docId] ?? null : null;
   const document = activeSession?.document ?? null;
@@ -988,6 +1428,18 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       setText,
       layout,
       documentStates,
+      sidebarVisible,
+      terminalVisible,
+      sidebarWidth,
+      setSidebarVisible,
+      setTerminalVisible,
+      toggleSidebar,
+      toggleTerminal,
+      setSidebarWidth,
+      workspace,
+      settingsError,
+      settingsPath,
+      dismissSettingsError,
       setTextForDocument,
       activatePane,
       activateTab,
@@ -1019,6 +1471,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       closePane,
       closeTab,
       confirmWorkspaceClose,
+      dismissSettingsError,
       dirty,
       document,
       documentStates,
@@ -1037,11 +1490,22 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       revision,
       save,
       saveAs,
+      setSidebarVisible,
+      setSidebarWidth,
       setTabLanguage,
+      setTerminalVisible,
       setText,
       setTextForDocument,
+      settingsError,
+      settingsPath,
+      sidebarVisible,
+      sidebarWidth,
       splitActive,
+      terminalVisible,
       text,
+      toggleSidebar,
+      toggleTerminal,
+      workspace,
     ],
   );
 
