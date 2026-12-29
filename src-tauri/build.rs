@@ -68,6 +68,7 @@ fn main() {
             "git_worktree_diff",
             "git_commit_diff",
             "git_compare_commits",
+            "open_external_link",
         ]));
 
     if let Err(error) = tauri_build::try_build(attributes) {

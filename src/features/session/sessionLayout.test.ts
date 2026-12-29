@@ -10,7 +10,12 @@ import {
   setSplitRatio,
   splitPane,
 } from "../editor/layout";
-import { buildSessionSnapshot, maxNumericSuffix, restoreLayoutState } from "./sessionLayout";
+import {
+  buildSessionSnapshot,
+  maxNumericSuffix,
+  restoreActiveTool,
+  restoreLayoutState,
+} from "./sessionLayout";
 import type { SessionState_Serialize } from "../../bindings";
 
 function sampleLayout() {
@@ -210,6 +215,26 @@ describe("session layout serialization", () => {
     expect(restored.activePaneId).toBe("p1");
     expect(restored.panes.p1?.tabIds).toEqual(["t1", "t2"]);
     expect(restored.panes.p1?.activeTabId).toBe("t1");
+  });
+
+  it("restores the Markdown Preview tool id and falls back for unknown ids", () => {
+    const session = (activeTool: string, terminalVisible = false) =>
+      ({
+        layout: { type: "pane", paneId: "pane-1" },
+        panes: [{ paneId: "pane-1" }],
+        tabs: [],
+        sidebarVisible: true,
+        terminalVisible,
+        sidebarWidth: 260,
+        activePaneId: "pane-1",
+        activeTool,
+        toolStatesJson: "{}",
+        documents: [],
+      }) as unknown as SessionState_Serialize;
+    expect(restoreActiveTool(session("markdown"))).toBe("markdown");
+    expect(restoreActiveTool(session("outline"))).toBe("outline");
+    expect(restoreActiveTool(session("unknown-tool"))).toBe("explorer");
+    expect(restoreActiveTool(session("unknown-tool", true))).toBe("terminal");
   });
 
   it("extracts numeric counters from restored ids without collisions", () => {

@@ -135,7 +135,9 @@ fn default_sidebar_width() -> u16 {
     DEFAULT_SIDEBAR_WIDTH
 }
 
-const VALID_TOOL_IDS: &[&str] = &["explorer", "search", "terminal", "git", "diff", "outline"];
+const VALID_TOOL_IDS: &[&str] = &[
+    "explorer", "search", "terminal", "git", "diff", "markdown", "outline",
+];
 /// Upper bound for the opaque per-tool UI state stored with the session.
 /// Tool state contains only view preferences (expanded folders, filters,
 /// active sub-tabs, scroll offsets) — never document contents or secrets.
@@ -2711,6 +2713,16 @@ mod tests {
         assert_eq!(state.active_tool, "explorer");
         let states: serde_json::Value = serde_json::from_str(&state.tool_states_json).unwrap();
         assert_eq!(states["search"]["query"], "x");
+
+        // The Markdown Preview tool id is a valid persisted active tool.
+        let mut markdown_tool = valid.clone();
+        markdown_tool.active_tool = "markdown".into();
+        fixture
+            .session
+            .save_session(&markdown_tool)
+            .expect("save markdown tool");
+        let state = fixture.session.state().unwrap();
+        assert_eq!(state.active_tool, "markdown");
 
         // The original valid session documents were left untouched.
         assert_eq!(state.tabs.len(), 1);

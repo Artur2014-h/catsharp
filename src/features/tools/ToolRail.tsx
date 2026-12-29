@@ -5,6 +5,7 @@ import {
   DiffIcon,
   ExplorerIcon,
   GitIcon,
+  MarkdownIcon,
   OutlineIcon,
   SearchIcon,
   TerminalIcon,
@@ -19,6 +20,7 @@ const TOOL_ICONS: Record<ToolId, (props: IconProps) => ReactElement> = {
   terminal: TerminalIcon,
   git: GitIcon,
   diff: DiffIcon,
+  markdown: MarkdownIcon,
   outline: OutlineIcon,
 };
 
@@ -28,6 +30,7 @@ export const TOOL_LABEL_KEYS: Record<ToolId, MessageKey> = {
   terminal: "tools.terminal",
   git: "tools.git",
   diff: "tools.diff",
+  markdown: "tools.markdown",
   outline: "tools.outline",
 };
 

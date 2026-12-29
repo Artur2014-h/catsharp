@@ -7,6 +7,8 @@ import { activeTabOfPane } from "../features/editor/layout";
 import { canFormatLanguage, resolveLanguageId } from "../features/editor/languages";
 import { FileTree, type ExplorerViewState } from "../features/files/FileTree";
 import { GitTool, type GitViewState } from "../features/git/GitTool";
+import { MarkdownOutline } from "../features/markdown/MarkdownOutline";
+import { MarkdownPreview } from "../features/markdown/MarkdownPreview";
 import { ProjectSearchPanel, type SearchViewState } from "../features/search/ProjectSearchModal";
 import { SettingsModal } from "../features/settings/SettingsModal";
 import { TerminalPanel } from "../features/terminal/TerminalPanel";
@@ -346,11 +348,18 @@ export function AppShell() {
               />
             </ToolPane>
 
+            <ToolPane active={activeTool === "markdown"} className="tool-pane--flush">
+              <MarkdownPreview active={activeTool === "markdown" && sidebarVisible} />
+            </ToolPane>
+
             <ToolPane active={activeTool === "outline"} title={t("tools.outline")}>
               <div className="tool-pane__content">
-                <div className="panel-placeholder">
-                  <p>{t("tools.outline.placeholder")}</p>
-                </div>
+                <MarkdownOutline
+                  active={activeTool === "outline" && sidebarVisible}
+                  onNavigate={(line) => {
+                    editorWorkspaceRef.current?.revealLine(line);
+                  }}
+                />
               </div>
             </ToolPane>
           </div>

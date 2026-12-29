@@ -1,5 +1,12 @@
 /** Tool Views identity shared by the rail, session snapshot and menu. */
-export type ToolId = "explorer" | "search" | "terminal" | "git" | "diff" | "outline";
+export type ToolId =
+  | "explorer"
+  | "search"
+  | "terminal"
+  | "git"
+  | "diff"
+  | "markdown"
+  | "outline";
 
 export const TOOL_IDS: readonly ToolId[] = [
   "explorer",
@@ -7,6 +14,7 @@ export const TOOL_IDS: readonly ToolId[] = [
   "terminal",
   "git",
   "diff",
+  "markdown",
   "outline",
 ];
 

@@ -70,6 +70,7 @@
     "allow-git-worktree-diff",
     "allow-git-commit-diff",
     "allow-git-compare-commits",
+    "allow-open-external-link",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

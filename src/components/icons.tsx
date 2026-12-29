@@ -193,6 +193,15 @@ export function DiffIcon(props: IconProps) {
   );
 }
 
+export function MarkdownIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <rect x="1.6" y="3.2" width="12.8" height="9.6" />
+      <path d="M3.4 10.4V5.6l2 2.4 2-2.4v4.8M10 5.6v4.8M8.6 9l1.4 1.4L11.4 9" />
+    </IconBase>
+  );
+}
+
 export function OutlineIcon(props: IconProps) {
   return (
     <IconBase {...props}>

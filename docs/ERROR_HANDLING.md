@@ -17,13 +17,13 @@ type AppError = {
 - `params` не содержат содержимое документов/черновиков, ввод терминала, stderr целиком, токены. Допустимы имена, номера, размеры, отображаемые пути, названия инструментов. Renderer не показывает `params` без шаблона.
 - В `AppError` **не** сериализуются `source`/stderr/`Backtrace`; они пишутся в лог при создании ошибки (с контекстом операции).
 - Frontend: `errors.<CODE>` в `ru.ts` и `en.ts`; фактически используются два каталога `enErrors`/`ruErrors` типа `Record<ErrorCode, string>` (`src/i18n/en.ts:243`, `ru.ts:242`), что заставляет компилятор проверять полноту. Неизвестный код (например, из несовместимой сборки) → `errors.unknown` + код.
-- **Фактически в Stage 1–9:** UI-операции показывают toast/модальное окно или inline-alert (панель терминала, Tool Views Git/Diff) по коду или локализованное предупреждение (включая окно поиска по проекту — с Stage 8–9 это Tool View и модальная обёртка); Git-ошибки показываются в `GitTool` inline-alert (`role="alert"`), Diff-ошибки — в `DiffTool` (включая `DIFF_TOO_LARGE`/`DIFF_BINARY_UNSUPPORTED`/`DIFF_SOURCE_NOT_FOUND` и ошибки Git-источников); `ErrorBoundary`, `window.onerror`, `unhandledrejection` и `log_frontend` **не реализованы** и запланированы на Stage 12 вместе с логированием. Сообщения некоторых системных ошибок в i18n отсылают пользователя к журналу (`errors.detailsInLog`, `settings.error.logHint`), хотя файловый журнал появится только в Stage 12.
+- **Фактически в Stage 1–9 (и 0.10.0):** UI-операции показывают toast/модальное окно или inline-alert (панель терминала, Tool Views Git/Diff, состояния/notice Markdown Preview и Outline) по коду или локализованное предупреждение (включая окно поиска по проекту — с Stage 8–9 это Tool View и модальная обёртка); Git-ошибки показываются в `GitTool` inline-alert (`role="alert"`), Diff-ошибки — в `DiffTool` (включая `DIFF_TOO_LARGE`/`DIFF_BINARY_UNSUPPORTED`/`DIFF_SOURCE_NOT_FOUND` и ошибки Git-источников); `ErrorBoundary`, `window.onerror`, `unhandledrejection` и `log_frontend` **не реализованы** и запланированы на Stage 12 вместе с логированием. Сообщения некоторых системных ошибок в i18n отсылают пользователя к журналу (`errors.detailsInLog`, `settings.error.logHint`), хотя файловый журнал появится только в Stage 12.
 
 ## 2. Каталог кодов
 
-Текущий union `ErrorCode` находится в `crates/cat-core/src/error.rs` и содержит 72 кода Stage 1–9 (сгенерирован в `src/bindings.ts`): 58 кодов Stage 1–7 + 11 Git-кодов + 3 Diff-кода (Stage 8–9). Коды будущих подсистем ниже перечислены как **Planned** и в текущий enum ещё не входят; при реализации соответствующего этапа они добавляются в `ErrorCode` и оба каталога RU/EN.
+Текущий union `ErrorCode` находится в `crates/cat-core/src/error.rs` и содержит 72 кода Stage 1–10 (сгенерирован в `src/bindings.ts`): 58 кодов Stage 1–7 + 11 Git-кодов + 3 Diff-кода (Stage 8–9); Stage 10/0.10.0 новых кодов не добавлял (invalid внешний URL → `INVALID_ARGUMENT`, сбой открытия → `INTERNAL`). Коды будущих подсистем ниже перечислены как **Planned** и в текущий enum ещё не входят; при реализации соответствующего этапа они добавляются в `ErrorCode` и оба каталога RU/EN.
 
-### 2.1. Реализованные коды (Stage 1–9)
+### 2.1. Реализованные коды (Stage 1–10; 0.10.0 новых кодов не добавлял)
 
 | Группа | `user` | `system` |
 |---|---|---|
@@ -42,7 +42,7 @@ type AppError = {
 
 | Группа | `user` | `system` | Этап |
 |---|---|---|---|
-| Общие/URL | `EXTERNAL_URL_NOT_ALLOWED` | `OPEN_URL_FAILED` | Stage 10/12 |
+| Общие/URL | `EXTERNAL_URL_NOT_ALLOWED` (не введён; в 0.10.0 невалидный URL → `INVALID_ARGUMENT`) | `OPEN_URL_FAILED` (не введён; в 0.10.0 сбой открытия → `INTERNAL`) | Stage 10/12 (плановые коды не добавлены; Stage 10 использует существующие коды) |
 | Settings/Backup | `BACKUP_INVALID`, `BACKUP_SCHEMA_UNSUPPORTED`, `RESTORE_PENDING` | `BACKUP_IO`, `RESTORE_IO` | Stage 12 |
 | Updates | — | `UPDATE_CHECK_FAILED`, `UPDATE_INVALID_RESPONSE` | Stage 12 |
 
@@ -66,7 +66,7 @@ type AppError = {
 
 ## 4. Логирование (Planned — Stage 12)
 
-**В Stage 1–9 не реализовано:** в коде есть зависимость `tracing` и вызовы `tracing::warn/error`, но нет subscriber/файлового appender, файла `logs/cat.log`, команд `log_frontend`/`open_log_file`, panic hook и `ErrorBoundary`. Ниже — проектная спецификация Stage 12.
+**В Stage 1–10 (включая 0.10.0) не реализовано:** в коде есть зависимость `tracing` и вызовы `tracing::warn/error`, но нет subscriber/файлового appender, файла `logs/cat.log`, команд `log_frontend`/`open_log_file`, panic hook и `ErrorBoundary`. Ниже — проектная спецификация Stage 12.
 
 - `tracing` + файл `logs/cat.log` в app local data; **append**, без ротации, без настройки уровня (Q-32). Уровни: `info` — запуск/версия/открытие workspace/Git-операции/восстановление; `warn`; `error` — ошибки с source chain. Debug-сборка дополнительно пишет в stderr.
 - Никогда не логируются: содержимое документов, черновики, ввод/вывод терминала, буферы, сообщения commit, содержимое settings сверх имён полей, credentials/URL с токенами. В фактической реализации Git (Stage 8–9) stderr и аргументы команд не логируются и не возвращаются в `AppError`: фиксируются только факт ошибки/неуспешного завершения и код ошибки; URL удалённых репозиториев маскируются (`userinfo` → `***@`) до возврата в UI, а `GIT_TERMINAL_PROMPT=0` запрещает терминальный ввод пароля.
@@ -76,7 +76,7 @@ type AppError = {
 
 ## 5. Диагностика (`run_diagnostics`) — Planned — Stage 12
 
-Команда `run_diagnostics` в Stage 1–9 отсутствует. Проектная спецификация:
+Команда `run_diagnostics` в Stage 1–10 (включая 0.10.0) отсутствует. Проектная спецификация:
 
 Структурированный отчёт, только чтение, без отправки:
 
@@ -91,7 +91,7 @@ type AppError = {
 
 ## 6. Обновления (`check_update`) — Planned — Stage 12
 
-В Stage 1–9 команды `check_update`/`open_external_url` и проверка обновлений в UI отсутствуют. Проектная спецификация:
+В Stage 1–9 команды `check_update` и проверка обновлений в UI отсутствуют; в 0.10.0 (Stage 10) реализована только команда `open_external_link(url)` для явно кликнутых внешних ссылок Markdown (строгая проверка http/https/mailto; невалидный URL → `INVALID_ARGUMENT`, сбой `ShellExecuteW` → `INTERNAL` (system), без новых кодов). Плановое имя `open_external_url` не используется. Проектная спецификация обновлений:
 
 - `UPDATE_MANIFEST_URL` задан compile-time; пусто → `UpdateCheck::NotConfigured` (не ошибка).
 - HTTPS-only, таймаут 10 с, ответ ≤ 64 КиБ, только ожидаемые поля; ошибки сети/TLS → `UPDATE_CHECK_FAILED` (не блокируют запуск); невалидный JSON/версия → `UPDATE_INVALID_RESPONSE`.
@@ -102,10 +102,11 @@ type AppError = {
 
 Автоматические повторы операций, автоматический rollback пользовательских файлов/Git-операций, автоматическое восстановление БД из backup, crash-report, настраиваемая детализация логов и ротация не реализуются (Q-32/Q-38/Q-42). Атомарность отдельной записи и транзакции SQLite — не «rollback-инфраструктура», а базовое свойство корректной записи.
 
-## 8. Фактическое состояние Stage 1–9
+## 8. Фактическое состояние Stage 1–10 (0.10.0)
 
 - `AppError { code, kind, params }`, 72 кода `ErrorCode` (включая `SEARCH_*` Stage 6, `TERMINAL_*`/`INVALID_TERMINAL_SIZE`/`INVALID_WORKING_DIRECTORY` Stage 7, 11 `GIT_*` и 3 `DIFF_*` Stage 8–9), локализованные каталоги `enErrors`/`ruErrors` (полнота проверяется типами) и маппинг в UI (включая inline-alert Git/Diff) работают.
 - Технические детали ошибок пишутся вызовами `tracing::*`, но файловый журнал/subscriber не настроены (Planned — Stage 12); `log_frontend`, `run_diagnostics`, `check_update` и `ErrorBoundary` отсутствуют.
 - При ошибке открытия `app.db` `AppState::initialize` переходит на in-memory БД (см. `DATABASE.md` §2.2), а не завершает запуск с сообщением.
 - **0.9.0:** новых кодов ошибок не добавлено (`ErrorCode` остаётся 72 кода). Команда `documents_pick_single_file` использует существующие ошибки picker/grant-потока (`DIALOG_FAILED`, `FS_IO`, `GRANT_*` и др.); предупреждение Diff о совпадении одного и того же файла и состояние загрузки — локализованные UI-сообщения, не `AppError`.
 - **0.9.1:** новых кодов ошибок не добавлено (`ErrorCode` остаётся 72 кода). Блокировки Split View (`splitBlockReason`: `needsTabs`/`alreadySplit`) — UI-состояние раскладки и локализованные подсказки (`menu.view.splitNeedsTabs`, новый `menu.view.splitAlreadySplit` в RU/EN), не `AppError`. Проверки 0.9.1 выполнены (2026-12-29): typecheck, `check:versions` 0.9.1, `check:bindings`, cargo metadata/fmt, `cargo test -p cat-core` 103/103 (214.80 с), `cargo check -p cat-desktop`, build, Vitest 32 файла/225 тестов passed (`App.test.tsx` 65/65 + остальные 31 файл 160/160, `--pool=threads`; одиночный `npm run test` с дефолтным worker pool не завершился); не выполнялись `cargo test --workspace`/`cat-desktop`, clippy, `tauri build`, ручной GUI/сетевой smoke.
+- **0.10.0 (Stage 10 — Markdown Preview):** новых кодов ошибок не добавлено (`ErrorCode` остаётся 72 кода). Команда `open_external_link(url)` возвращает `INVALID_ARGUMENT` (`params.field="url"`) для невалидного/запрещённого URL (не http/https/mailto, пустой/длиннее 2048, пробелы/control, пустой host/mailbox и т.п.) и `INTERNAL` (system, с техническим сообщением только в лог) при сбое `ShellExecuteW`. Ошибки `cat-asset` (`/workspace/` и нормализованный `/doc/`) используют существующие HTTP-статусы 403/404/413/500 и `PATH_OUTSIDE_SCOPE`/валидацию путей. UI Markdown Preview/Outline использует локализованные строки состояний и блокировок (`markdownPreview.*`, `markdownOutline.*`, включая причины блокировки ссылок/изображений, `paused`, `headingNotFound`, `taskDone`/`taskTodo`), а не `AppError`: пустой документ/нет документа/неподдерживаемый файл, заблокированные ссылки/изображения, stale-статус, отсутствующее изображение, notice при отключённых локальных ссылках; ошибки открытия внешней ссылки показываются локализованным notice через `formatError`/i18n. Проверки 0.10.0 выполнены (2026-12-29): typecheck — OK; `check:versions` — `versions match: 0.10.0`; `check:bindings` — bindings are up to date (`openExternalLink`, `MarkdownSettings`, `RawHtmlMode`, `Settings.markdown`); cargo metadata — OK (`cat-core`/`cat-desktop` 0.10.0); fmt — OK; `cargo test -p cat-core --offline` — **106/106** (137 с; оговорка: ранний полный прогон дал 105/106 из-за временного сбоя существующего environment-sensitive `process::tests::timeout_kills_the_whole_process_tree`, целевой перезапуск 1/1, повторный полный 106/106); `cargo check -p cat-desktop --offline` — OK; build — OK (только существующие предупреждения); Vitest — **37 файлов/257 тестов passed** (`App.test.tsx` 68/68 + остальные 36 файлов 189/189; `i18n.test.ts` 6/6; оговорка: одиночный `npm run test` с дефолтным worker pool не завершён standalone, все файлы покрыты группами `--pool=threads`); не выполнялись `cargo test --workspace`/`cat-desktop`, clippy, `tauri build`, ручной GUI smoke (см. `TESTING.md`/`PROGRESS.md`).

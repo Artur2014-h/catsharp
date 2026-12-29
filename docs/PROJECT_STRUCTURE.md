@@ -1,14 +1,14 @@
 # cat# — Структура проекта
 
-Актуально для **v0.9.1 (Stage 1–9 + hotfix v0.3.1–v0.3.3/v0.4.1/v0.5.1/v0.5.2 + доработки Stage 8–9+ 0.9.0 + исправление Split View 0.9.1)**. Ниже разделены фактическое дерево Stage 1–9/0.9.1 и планируемые модули последующих этапов; будущие файлы не являются существующими.
+Актуально для **v0.10.0 (Stage 1–10 + hotfix v0.3.1–v0.3.3/v0.4.1/v0.5.1/v0.5.2 + доработки Stage 8–9+ 0.9.0 + исправление Split View 0.9.1 + Stage 10 «Markdown Preview» 0.10.0)**. Ниже разделены фактическое дерево Stage 1–10/0.10.0 и планируемые модули последующих этапов; будущие файлы не являются существующими.
 
-## 1. Фактическое дерево Stage 1–9 (доработки 0.9.0 и исправление Split View 0.9.1)
+## 1. Фактическое дерево Stage 1–10 (доработки 0.9.0, исправление Split View 0.9.1, Stage 10/0.10.0)
 
 ```text
 cat#/
-├─ Cargo.toml / Cargo.lock            # workspace: crates/cat-core, src-tauri; version 0.9.1
+├─ Cargo.toml / Cargo.lock            # workspace: crates/cat-core, src-tauri; version 0.10.0
 ├─ rust-toolchain.toml                # Rust 1.100.1 (channel), rustfmt + clippy
-├─ package.json / package-lock.json   # v0.9.1; React 19, TypeScript 7, Vite 8, Vitest 5, CM6
+├─ package.json / package-lock.json   # v0.10.0; React 19, TypeScript 7, Vite 8, Vitest 5, CM6, markdown-it 15.2.2, prismjs 1.30.0
 ├─ index.html / vite.config.ts / tsconfig*.json
 ├─ README.md / PROGRESS.md
 ├─ docs/                              # 15 Markdown-документов (см. README.md)
@@ -21,15 +21,16 @@ cat#/
 │     └─ src/
 │        ├─ lib.rs
 │        ├─ config.rs                 # AppInfo, версии схем, APP_VERSION
-│        ├─ error.rs                  # AppError, ErrorCode (72 кода Stage 1–9), ErrorKind
+│        ├─ error.rs                  # AppError, ErrorCode (72 кода Stage 1–10; 0.10.0 новых кодов не добавлял), ErrorKind
 │        ├─ close.rs                  # CloseCoordinator (close handshake)
 │        ├─ db.rs                     # SQLite, PRAGMA, миграции v0→v1→v2
-│        ├─ settings.rs               # settings.json v1 (аддитивные toolViews/diff и новые поля terminal/git, fill_v1_defaults), валидация, импорт/экспорт
-│        ├─ session.rs                # SessionService, сессия, черновики, Draft* DTO
+│        ├─ settings.rs               # settings.json v1 (аддитивные toolViews/diff/markdown и новые поля terminal/git, fill_v1_defaults), валидация (RawHtmlMode), импорт/экспорт
+│        ├─ session.rs                # SessionService, сессия, черновики, Draft* DTO; activeTool включает markdown (0.10.0)
 │        ├─ window_state.rs           # валидация/сериализация геометрии окна
 │        ├─ path.rs                   # RelPath, LeafName (лексическая валидация)
 │        ├─ winfs.rs                  # handle-based WinFs, файловые примитивы, read_text_limited, корзина SHFileOperationW
-│        ├─ files.rs                  # FileService: workspace, grants, документы, cat-asset scope, SearchWorkspaceSnapshot, read_document_disk_blob
+│        ├─ files.rs                  # FileService: workspace, grants, документы, cat-asset scope (read_asset_by_path, read_workspace_asset), SearchWorkspaceSnapshot, read_document_disk_blob
+│        ├─ external.rs               # 0.10.0: validate_external_url/open_external_url (только http/https/mailto; ShellExecuteW без shell); 2 теста
 │        ├─ search.rs                 # SearchService: WalkBuilder-обход, SearchId/SearchMatch/SearchRange/SearchEvent, отмена, лимиты
 │        ├─ terminal.rs               # TerminalService: ConPTY (portable-pty), Job Object, bounded output queue/batcher, cwd/size validation
 │        ├─ git.rs                    # GitService: probe, porcelain v2 status, stage/unstage/discard/commit, branches, remotes, fetch/pull/push, history, diff pairs, cancel; 10 Rust-тестов
@@ -59,16 +60,18 @@ cat#/
 │        ├─ terminal.rs               # terminal_open (raw output + exit channels), terminal_write/resize/close
 │        ├─ git.rs                    # git_probe/status/branches/stage/unstage/discard/commit/branch_create/branch_delete/checkout/remotes/fetch/pull/push/cancel/history/commit_files/worktree_diff/commit_diff/compare_commits (20 команд)
 │        ├─ diff.rs                   # diff_texts (spawn_blocking → cat_core::diff::diff_texts)
-│        └─ editor.rs                 # format_document
+│        ├─ editor.rs                 # format_document
+│        └─ external.rs               # 0.10.0: open_external_link → cat_core::external::open_external_url (spawn_blocking)
 └─ src/
    ├─ main.tsx / App.tsx / bindings.ts / vite-env.d.ts
    ├─ test/setup.ts
-   ├─ services/{app,editor,errors,files,search,session,settings,terminal,window,git,diff}.ts  # единственная точка IPC
+   ├─ services/{app,editor,errors,files,search,session,settings,terminal,window,git,diff,external}.ts  # единственная точка IPC (`external.ts` — `openExternalLink`, 0.10.0)
    ├─ stores/{settings.tsx,documents.tsx}
    ├─ components/{AppShell,MenuBar,StatusBar,Toast,Modal,SidePanel,IconButton,Tooltip,AnchoredPopup,Stage1Probe,icons}.tsx
    ├─ features/tools/{ToolRail.tsx,types.ts,toolEvents.ts} + ToolRail.test.tsx       # вертикальный rail Tool Views, реестр tool id/tool state, Git→Diff запросы
    ├─ features/git/GitTool.tsx + GitTool.test.tsx                                    # Git Tool View (Changes/Branches/History/Remotes)
    ├─ features/diff/{DiffTool.tsx,diffRender.ts} + {DiffTool,diffRender}.test.tsx    # Diff Tool View (0.9.0: независимые File A/File B, Swap/Reset, настройки Diff), виртуализированный рендерер/навигация/intraline
+   ├─ features/markdown/{markdown.ts,markdownHighlight.ts,markdownResources.ts,MarkdownContent.tsx,MarkdownPreview.tsx,MarkdownOutline.tsx,MarkdownErrorBoundary.tsx} + {markdown,markdownHighlight,markdownResources}.test.ts + {MarkdownContent,MarkdownPreview}.test.tsx  # Stage 10/0.10.0: frontend-only preview (markdown-it; расширения .md/.markdown/.mdown/.mkd/.mkdn), Prism-подсветка (c/h→c, C++→cpp), безопасные ссылки/изображения, Tool View markdown, Outline H1–H6 с revealLine, MarkdownErrorBoundary (renderError вместо падения)
    ├─ features/editor/{CodeMirrorEditor.tsx,documentDisplay.ts,layout.ts,languages.ts,completion.ts,editorExtensions.ts,EditorViewPool.ts,EditorWorkspace.tsx,search.ts,FindReplaceModal.tsx,splitSizing.ts} + тесты
    ├─ features/files/{FileTree.tsx,explorerToolbarLayout.ts} + тесты
    ├─ features/search/{ProjectSearchModal.tsx,searchHighlight.ts} + тесты           # ProjectSearchPanel (Tool View) + совместимая Modal-обёртка
@@ -82,9 +85,9 @@ cat#/
 
 Фронтенд-тесты размещены рядом с модулями (`*.test.ts`/`*.test.tsx`); Rust-тесты — inline в модулях `#[cfg(test)]`. Отдельного каталога `tests/` нет.
 
-## 2. Планируемые модули Stage 10–15 (Planned)
+## 2. Планируемые модули Stage 11–15 (Planned)
 
-Ни один из перечисленных ниже файлов/модулей в Stage 1–9 не создан; имена являются целевыми и уточняются при реализации соответствующего этапа.
+Ни один из перечисленных ниже файлов/модулей не создан; имена являются целевыми и уточняются при реализации соответствующего этапа.
 
 ```text
 crates/cat-core/src/
@@ -92,30 +95,26 @@ crates/cat-core/src/
 ├─ diagnostics.rs            # Planned — Stage 12: диагностический отчёт
 └─ updates.rs                # Planned — Stage 12: HTTPS manifest, semver, UpdateCheck
 
-src/features/
-└─ markdown/                 # Planned — Stage 10: preview, sanitize, assets
-
 scripts/ (Planned — Stage 15)
 ├─ build-msi, build-portable, verify-build  # скрипты появятся на Stage 15
 ```
 
-Каталог `tests/` для Rust-интеграционных тестов пока не создан; текущая практика — inline `#[cfg(test)]` в модулях crate (Stage 8–9 добавил 14 inline-тестов в `git.rs`/`diff.rs` + расширения session-тестов; 0.9.0 добавил inline-тесты в `settings.rs` и расширил frontend-тесты Diff/Terminal/ToolRail/App; 0.9.1 добавил frontend-тесты Split View — `layout.test.ts` 8 тестов, новый `src/stores/documents.test.tsx` 1 тест, `App.test.tsx` 65 тестов — и helper `splitBlockReason` в `src/features/editor/layout.ts`/`src/stores/documents.tsx`). Проверки 0.9.1 выполнены (2026-12-29): typecheck, `check:versions` 0.9.1, `check:bindings`, cargo metadata/fmt, `cargo test -p cat-core` 103/103 (214.80 с), `cargo check -p cat-desktop`, build, Vitest 32 файла/225 тестов passed (`App.test.tsx` 65/65 + остальные 31 файл 160/160, `--pool=threads`; одиночный `npm run test` с дефолтным worker pool не завершился); не выполнялись `cargo test --workspace`/`cat-desktop`, clippy, `tauri build`, ручной GUI/сетевой smoke. При необходимости интеграционные тесты Stage 10+ могут быть добавлены отдельным решением.
+Каталог `tests/` для Rust-интеграционных тестов пока не создан; текущая практика — inline `#[cfg(test)]` в модулях crate (Stage 8–9 добавил 14 inline-тестов в `git.rs`/`diff.rs` + расширения session-тестов; 0.9.0 добавил inline-тесты в `settings.rs` и расширил frontend-тесты Diff/Terminal/ToolRail/App; 0.9.1 добавил frontend-тесты Split View — `layout.test.ts` 8 тестов, новый `src/stores/documents.test.tsx` 1 тест, `App.test.tsx` 65 тестов — и helper `splitBlockReason` в `src/features/editor/layout.ts`/`src/stores/documents.tsx`; Stage 10/0.10.0 добавил `external.rs` 2 теста, `files.rs` новый asset-тест (cat-core total 106), расширил `session.rs`/`settings.rs` и 5 новых markdown-тестовых файлов + `App.test.tsx` 68 тестов). **Исторические проверки 0.9.1 выполнены (2026-12-29):** typecheck, `check:versions` 0.9.1, `check:bindings`, cargo metadata/fmt, `cargo test -p cat-core` 103/103 (214.80 с), `cargo check -p cat-desktop`, build, Vitest 32 файла/225 тестов passed (`App.test.tsx` 65/65 + остальные 31 файл 160/160, `--pool=threads`; одиночный `npm run test` с дефолтным worker pool не завершился); не выполнялись `cargo test --workspace`/`cat-desktop`, clippy, `tauri build`, ручной GUI/сетевой smoke. **Проверки 0.10.0 выполнены (2026-12-29):** typecheck, `check:versions` 0.10.0, `check:bindings` (bindings перегенерированы: `openExternalLink`, `MarkdownSettings`, `RawHtmlMode`, `Settings.markdown`), cargo metadata/fmt, `cargo test -p cat-core --offline` **106/106** (137 с; оговорка о временном сбое существующего environment-sensitive `process::tests::timeout_kills_the_whole_process_tree` в раннем полном прогоне — целевой перезапуск 1/1, повторный полный 106/106), `cargo check -p cat-desktop --offline`, build (только существующие предупреждения; main bundle ~1,393 kB / 421 kB gzip), Vitest — **37 тестовых файлов / 257 тестов passed** (`App.test.tsx` 68/68 + остальные 36 файлов 189/189; новый markdown-набор 5 файлов 28/28; `--pool=threads`; одиночный `npm run test` с дефолтным worker pool не завершён standalone); не выполнялись `cargo test --workspace`/`cat-desktop`, clippy, `tauri build`, ручной GUI smoke (реальное Tauri-окно; реальный Git-сетевой smoke остаётся историческим незакрытым).
 
 ## 3. Зависимости
 
-### Фактические (Stage 1–9/0.9.1; зафиксированы в `package.json`/`Cargo.toml` и lock-файлах)
+### Фактические (Stage 1–10/0.10.0; зафиксированы в `package.json`/`Cargo.toml` и lock-файлах)
 
-- **Frontend:** React 19, TypeScript 7, Vite 8, Vitest 5, jsdom, Testing Library, `@tauri-apps/api`, `@tauri-apps/cli`, CodeMirror 6 (`@codemirror/state`, `view`, `language`, `commands`, `search`, `autocomplete`, `legacy-modes`, `codemirror`) и языковые пакеты `@codemirror/lang-*` (cpp, css, html, java, javascript, json, markdown, php, python, rust, sql, xml, yaml), `@lezer/highlight`, `@xterm/xterm = 6.0.0`, `@xterm/addon-fit = 0.11.0`.
-- **Rust:** `tauri` 2.13.1, `tauri-plugin-dialog`, `tauri-build` 2.8.1, `specta`/`tauri-specta`/`specta-typescript`, `serde`, `serde_json`, `rusqlite` (bundled), `uuid`, `sha2`, `percent-encoding`, `windows`, `tracing`, `ignore = 0.4.33` (обход `ignore::WalkBuilder`), `regex = 1.13.2` (линейный regex; без lookaround/backrefs), `portable-pty = 0.9.0` (ConPTY), `base64 = 0.23.1` (декодирование ввода терминала), `similar = 3.3.0` (backend diff-движок Stage 8–9).
-- **Намеренно отсутствуют:** `walkdir` как прямая зависимость (используется только `ignore::WalkBuilder`; `walkdir` присутствует лишь транзитивно внутри `ignore`), `@codemirror/merge` (Diff реализован собственным read-only рендерером поверх backend `similar`), `thiserror` (удалён на Stage 1), `trash` (корзина реализована через `SHFileOperationW`), а также библиотеки UI-фреймворков/иконок. Новых frontend-зависимостей Stage 8–9 и 0.9.0 не добавляли; новых Rust-зависимостей 0.9.0 также не добавлял (используются существующие `similar`, `specta`, `tauri-plugin-dialog` и др.); 0.9.1 новых зависимостей не добавлял.
+- **Frontend:** React 19, TypeScript 7, Vite 8, Vitest 5, jsdom, Testing Library, `@tauri-apps/api`, `@tauri-apps/cli`, CodeMirror 6 (`@codemirror/state`, `view`, `language`, `commands`, `search`, `autocomplete`, `legacy-modes`, `codemirror`) и языковые пакеты `@codemirror/lang-*` (cpp, css, html, java, javascript, json, markdown, php, python, rust, sql, xml, yaml), `@lezer/highlight`, `@xterm/xterm = 6.0.0`, `@xterm/addon-fit = 0.11.0`, **Stage 10:** `markdown-it = 15.2.2` (bundled types), `prismjs = 1.30.0`, dev `@types/prismjs = 1.26.6`.
+- **Rust:** `tauri` 2.13.1, `tauri-plugin-dialog`, `tauri-build` 2.8.1, `specta`/`tauri-specta`/`specta-typescript`, `serde`, `serde_json`, `rusqlite` (bundled), `uuid`, `sha2`, `percent-encoding`, `windows` (в 0.10.0 включена feature `Win32_UI_WindowsAndMessaging` для `ShellExecuteW`), `tracing`, `ignore = 0.4.33` (обход `ignore::WalkBuilder`), `regex = 1.13.2` (линейный regex; без lookaround/backrefs), `portable-pty = 0.9.0` (ConPTY), `base64 = 0.23.1` (декодирование ввода терминала), `similar = 3.3.0` (backend diff-движок Stage 8–9).
+- **Намеренно отсутствуют:** `walkdir` как прямая зависимость (используется только `ignore::WalkBuilder`; `walkdir` присутствует лишь транзитивно внутри `ignore`), `@codemirror/merge` (Diff реализован собственным read-only рендерером поверх backend `similar`), `react-markdown`/`remark-gfm`/`rehype-sanitize` (Stage 10 использует `markdown-it` + собственный React-рендерер, raw HTML не рендерится), `thiserror` (удалён на Stage 1), `trash` (корзина реализована через `SHFileOperationW`), а также библиотеки UI-фреймворков/иконок. Новых frontend-зависимостей Stage 8–9 и 0.9.0 не добавляли; новых Rust-зависимостей 0.9.0/0.9.1/0.10.0 не добавлял (в 0.10.0 только включена существующая feature `windows`); 0.9.1 новых зависимостей не добавлял.
 
-### Планируемые (Stage 10–15; в манифесты ещё не добавлены)
+### Планируемые (Stage 11–15; в манифесты ещё не добавлены)
 
-- **Stage 10 (Markdown):** `react-markdown`, `remark-gfm`, `rehype-sanitize`.
 - **Stage 12 (backup/logging/updates):** `zip`, `semver`, HTTPS-клиент с rustls (`ureq`/`reqwest` — выбор при реализации), `tracing-subscriber` (файловый журнал).
 - **Stage 15 (release):** скрипты сборки/упаковки; новых Rust/npm-зависимостей может не потребоваться.
 
-Точные версии будущих зависимостей фиксируются в `Cargo.lock`/`package-lock.json` при их добавлении на соответствующем этапе. В Stage 1–7 добавлены `ignore`/`regex` (Stage 6) и `portable-pty`/`base64`/`@xterm/xterm`/`@xterm/addon-fit` (Stage 7); в Stage 8–9 добавлен `similar = 3.3.0`; 0.9.0 и 0.9.1 новых зависимостей не добавляли; остальные зависимости Stage 10–15 в манифесты не добавлены.
+Точные версии будущих зависимостей фиксируются в `Cargo.lock`/`package-lock.json` при их добавлении на соответствующем этапе. В Stage 1–7 добавлены `ignore`/`regex` (Stage 6) и `portable-pty`/`base64`/`@xterm/xterm`/`@xterm/addon-fit` (Stage 7); в Stage 8–9 добавлен `similar = 3.3.0`; 0.9.0 и 0.9.1 новых зависимостей не добавляли; в Stage 10 (0.10.0) добавлены `markdown-it@15.2.2`, `prismjs@1.30.0`, dev `@types/prismjs@1.26.6` и feature `windows` `Win32_UI_WindowsAndMessaging`; остальные зависимости Stage 11–15 в манифесты не добавлены.
 
 ## 4. Границы
 

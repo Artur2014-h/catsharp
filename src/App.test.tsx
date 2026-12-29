@@ -84,6 +84,7 @@ const mocks = vi.hoisted(() => ({
   compareCommits: vi.fn(),
   computeDiff: vi.fn(),
   readDocumentDiskText: vi.fn(),
+  openExternalLink: vi.fn(),
 }));
 
 vi.mock("./services/settings", () => ({
@@ -150,6 +151,9 @@ vi.mock("./services/diff", () => ({
   computeDiff: mocks.computeDiff,
   readDocumentDiskText: mocks.readDocumentDiskText,
 }));
+vi.mock("./services/external", () => ({
+  openExternalLink: mocks.openExternalLink,
+}));
 
 vi.mock("./services/files", () => ({
   pickWorkspace: mocks.pickWorkspace,
@@ -178,7 +182,7 @@ vi.mock("./services/files", () => ({
 
 const appInfoFixture: AppInfo = {
   name: "cat#",
-  version: "0.9.1",
+  version: "0.10.0",
   identifier: "com.catsharp.desktop",
   settingsSchemaVersion: 1,
   dbSchemaVersion: 2,
@@ -334,6 +338,7 @@ beforeEach(() => {
   mocks.writeTerminal.mockResolvedValue(undefined);
   mocks.resizeTerminal.mockResolvedValue(undefined);
   mocks.closeTerminal.mockResolvedValue(undefined);
+  mocks.openExternalLink.mockResolvedValue(undefined);
   mocks.createXtermEmulator.mockImplementation(() => makeFakeXterm());
   media = installMatchMedia(false);
 });
@@ -502,7 +507,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Editor" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
     expect(document.querySelector(".cm-editor")).toBeTruthy();
-    expect(await screen.findByText("Version v0.9.1")).toBeTruthy();
+    expect(await screen.findByText("Version v0.10.0")).toBeTruthy();
 
     // Tool Views are selected from the Tool Rail; hiding the panel keeps the
     // terminal PTY and every tool component mounted.
@@ -568,7 +573,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Редактор" })).toBeTruthy();
     expect(screen.getByText("Папка не открыта")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Открыть папку…" })).toBeTruthy();
-    expect(await screen.findByText("Версия v0.9.1")).toBeTruthy();
+    expect(await screen.findByText("Версия v0.10.0")).toBeTruthy();
     expect(document.documentElement.lang).toBe("ru");
 
     const saved = mocks.saveSettings.mock.calls[0]?.[0] as Settings;
@@ -579,7 +584,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "О программе cat#" }));
     dialog = screen.getByRole("dialog", { name: "О программе cat#" });
     expect(dialog.textContent).toContain("Лёгкий текстовый редактор с возможностями минималистичной IDE.");
-    expect(dialog.textContent).toContain("Версия v0.9.1");
+    expect(dialog.textContent).toContain("Версия v0.10.0");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Switch back to English through Settings and verify menus/status flip back.
@@ -595,7 +600,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
     expect(await screen.findByRole("heading", { name: "Explorer" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
-    expect(await screen.findByText("Version v0.9.1")).toBeTruthy();
+    expect(await screen.findByText("Version v0.10.0")).toBeTruthy();
     expect(document.documentElement.lang).toBe("en");
 
     const secondSave = mocks.saveSettings.mock.calls[1]?.[0] as Settings;
@@ -613,7 +618,7 @@ describe("App Stage 2 shell", () => {
 
     const dialog = screen.getByRole("dialog", { name: "About cat#" });
     expect(dialog.textContent).toContain("A lightweight text editor with minimalist IDE capabilities.");
-    expect(dialog.textContent).toContain("Version v0.9.1");
+    expect(dialog.textContent).toContain("Version v0.10.0");
     expect(document.activeElement).toBe(dialog.querySelector("[data-autofocus]"));
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -1562,7 +1567,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(aboutLogo?.querySelector("path")?.getAttribute("d")).toBe(logoPath);
     expect(dialog.querySelector("img")).toBeNull();
     expect(within(dialog).getByText("cat#")).toBeTruthy();
-    expect(dialog.textContent).toContain("Version v0.9.1");
+    expect(dialog.textContent).toContain("Version v0.10.0");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Both instances inherit the accent color through currentColor, so they
@@ -1584,7 +1589,7 @@ describe("App UI hotfix v0.3.3", () => {
       "About cat#",
     ]);
     expect(within(helpMenu).getAllByRole("separator")).toHaveLength(1);
-    const versionInfo = within(helpMenu).getByText("Version v0.9.1");
+    const versionInfo = within(helpMenu).getByText("Version v0.10.0");
     expect(versionInfo.closest("button")).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
 
@@ -1596,7 +1601,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(within(ruHelp).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "О программе cat#",
     ]);
-    const ruVersion = within(ruHelp).getByText("Версия v0.9.1");
+    const ruVersion = within(ruHelp).getByText("Версия v0.10.0");
     expect(ruVersion.closest("button")).toBeNull();
   });
 
@@ -3543,6 +3548,26 @@ describe("Stage 8-9+ Split View protection, Tool Views settings and new settings
     fireEvent.click(within(dialog).getByLabelText(/^Show line numbers/));
     fireEvent.click(within(dialog).getByLabelText(/^Highlight inline changes/));
     fireEvent.click(within(dialog).getByLabelText(/^Auto-refresh comparison/));
+    expect(
+      (within(dialog).getByLabelText(/^Auto-refresh preview/) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      (within(dialog).getByLabelText(/^Synchronize scroll position/) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      (within(dialog).getByLabelText(/^Full-width preview/) as HTMLInputElement).checked,
+    ).toBe(false);
+    expect(
+      (within(dialog).getByLabelText(/^Raw HTML in Markdown/) as HTMLSelectElement).value,
+    ).toBe("escape");
+    fireEvent.click(within(dialog).getByLabelText(/^Auto-refresh preview/));
+    fireEvent.click(within(dialog).getByLabelText(/^Synchronize scroll position/));
+    fireEvent.click(within(dialog).getByLabelText(/^Full-width preview/));
+    fireEvent.click(within(dialog).getByLabelText(/^Wrap long code lines/));
+    fireEvent.change(within(dialog).getByLabelText(/^Raw HTML in Markdown/), {
+      target: { value: "strip" },
+    });
+    fireEvent.click(within(dialog).getByLabelText(/^Open local links inside cat#/));
 
     fireEvent.click(within(dialog).getByRole("tab", { name: "Session & Recovery" }));
     expect(
@@ -3607,6 +3632,158 @@ describe("Stage 8-9+ Split View protection, Tool Views settings and new settings
       confirmDestructive: false,
       autoRefreshAfterOperations: false,
     });
+    expect(saved.markdown).toEqual({
+      autoRefresh: false,
+      syncScroll: false,
+      fullWidth: true,
+      wrapCodeBlocks: true,
+      rawHtml: "strip",
+      openLocalLinksInApp: false,
+    });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
+  });
+});
+
+describe("Stage 10 Markdown Preview", () => {
+  it("opens Markdown Preview, follows unsaved edits, tabs and local links, and closes cleanly", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    await openWorkspaceFiles([
+      {
+        name: "README.md",
+        text: "# Hello\n\nInitial **markdown** and [Notes](notes.txt).\n\n## Section\n\n![pic](missing.png)\n",
+      },
+      { name: "notes.txt", text: "plain notes\n" },
+    ]);
+    fireEvent.click(screen.getByRole("treeitem", { name: "README.md" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("document-title").textContent).toContain("README.md"),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByRole("heading", { name: "Markdown Preview" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Hello" })).toBeTruthy();
+    expect(document.querySelector(".markdown-preview__body strong")?.textContent).toBe("markdown");
+    const rail = screen.getByRole("navigation", { name: "Tool views" });
+    expect(within(rail).getByRole("button", { name: "Markdown Preview" }).getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector(".markdown-preview")?.hasAttribute("hidden")).toBe(false);
+    expect(
+      document.querySelector(
+        'img[src="http://cat-asset.localhost/workspace/doc-README.md/missing.png"]',
+      ),
+    ).toBeTruthy();
+
+    // Unsaved editor edits update the preview without saving.
+    act(() => {
+      const view = editorView();
+      view.dispatch({ changes: { from: view.state.doc.length, insert: "\nunsaved **bold**\n" } });
+    });
+    await waitFor(() =>
+      expect(document.querySelector(".markdown-preview__body")?.textContent).toContain("unsaved"),
+    );
+
+    // Local workspace link opens the target document in cat#; preview reports unsupported type.
+    const preview = document.querySelector(".markdown-preview") as HTMLElement;
+    fireEvent.click(within(preview).getByRole("link", { name: "Notes" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("document-title").textContent).toContain("notes.txt"),
+    );
+    expect(
+      await within(preview as HTMLElement).findByText(/notes\.txt is not a Markdown file/),
+    ).toBeTruthy();
+
+    // Switching back to the Markdown tab restores the preview immediately.
+    fireEvent.click(screen.getByRole("tab", { name: /README\.md/ }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Hello" })).toBeTruthy());
+
+    // Closing the preview hides the tool and updates the editor/rail state.
+    fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Markdown Preview" })).toBeNull());
+    expect(within(rail).getByRole("button", { name: "Markdown Preview" }).getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Hello" })).toBeTruthy();
+
+    // Closing documents clears the preview to the no-document state.
+    fireEvent.click(screen.getByRole("button", { name: "Close README.md" }));
+    const dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("document-title").textContent).toContain("notes.txt"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Close notes.txt" }));
+    await waitFor(() => expect(screen.queryByRole("tab", { name: /notes\.txt/ })).toBeNull());
+    if (screen.queryByRole("button", { name: "Close Untitled 1" })) {
+      fireEvent.click(screen.getByRole("button", { name: "Close Untitled 1" }));
+    }
+    await waitFor(() => expect(screen.queryByRole("tab")).toBeNull());
+    expect(
+      await screen.findByText("No document is open. Open a Markdown file to preview it."),
+    ).toBeTruthy();
+  });
+
+  it("shows Markdown headings in the Outline tool, navigates the editor and saves activeTool=markdown", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    await openWorkspaceFiles([
+      { name: "guide.md", text: "# First\n\nintro\n\n## Second\n\n### Привет\n" },
+    ]);
+    fireEvent.click(screen.getByRole("treeitem", { name: "guide.md" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("document-title").textContent).toContain("guide.md"),
+    );
+
+    const rail = screen.getByRole("navigation", { name: "Tool views" });
+    fireEvent.click(within(rail).getByRole("button", { name: "Outline" }));
+    expect(await screen.findByRole("navigation", { name: "Markdown headings" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "First" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Second" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Привет" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Second" }));
+    await waitFor(() => {
+      const view = editorView();
+      expect(view.state.selection.main.head).toBe(view.state.doc.toString().indexOf("## Second"));
+    });
+
+    // Outline updates after editing the document.
+    act(() => {
+      editorView().dispatch({ changes: { from: 0, insert: "# New Top\n\n" } });
+    });
+    expect(await screen.findByRole("button", { name: "New Top" })).toBeTruthy();
+
+    // Opening Markdown Preview persists activeTool=markdown in the existing session envelope.
+    fireEvent.click(within(rail).getByRole("button", { name: "Markdown Preview" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "New Top" })).toBeTruthy();
+    await waitFor(
+      () =>
+        expect(
+          mocks.sessionSave.mock.calls.some(
+            (call) => (call[0] as { activeTool?: string }).activeTool === "markdown",
+          ),
+        ).toBe(true),
+      { timeout: 4000 },
+    );
+  });
+
+  it("localizes Markdown Preview, editor button and Outline in Russian", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    await openWorkspaceFiles([{ name: "README.md", text: "# Привет\n" }]);
+    fireEvent.click(screen.getByRole("treeitem", { name: "README.md" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("document-title").textContent).toContain("README.md"),
+    );
+    await switchLanguageViaSettings("ru");
+    expect(await screen.findByRole("menuitem", { name: "Файл" })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Предпросмотр" }));
+    expect(
+      await screen.findByRole("heading", { name: "Предпросмотр Markdown" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Привет" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть предпросмотр" }));
+    const rail = screen.getByRole("navigation", { name: "Панели инструментов" });
+    fireEvent.click(within(rail).getByRole("button", { name: "Структура" }));
+    expect(await screen.findByRole("navigation", { name: "Заголовки Markdown" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Привет" })).toBeTruthy();
   });
 });

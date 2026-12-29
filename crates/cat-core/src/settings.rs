@@ -52,6 +52,14 @@ pub enum DiffViewMode {
     Unified,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum RawHtmlMode {
+    #[default]
+    Escape,
+    Strip,
+}
+
 fn default_git_refresh_interval() -> u32 {
     10
 }
@@ -61,7 +69,7 @@ fn default_git_refresh_interval() -> u32 {
 /// parse so the settings DTO stays non-optional on both Rust and TS sides.
 fn fill_v1_defaults(object: &mut serde_json::Map<String, Value>) {
     let defaults = serde_json::to_value(Settings::default()).expect("settings defaults serialize");
-    for section in ["toolViews", "diff"] {
+    for section in ["toolViews", "diff", "markdown"] {
         if !object.contains_key(section) {
             if let Some(value) = defaults.get(section) {
                 object.insert(section.to_owned(), value.clone());
@@ -283,6 +291,30 @@ impl Default for DiffSettings {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MarkdownSettings {
+    pub auto_refresh: bool,
+    pub sync_scroll: bool,
+    pub full_width: bool,
+    pub wrap_code_blocks: bool,
+    pub raw_html: RawHtmlMode,
+    pub open_local_links_in_app: bool,
+}
+
+impl Default for MarkdownSettings {
+    fn default() -> Self {
+        Self {
+            auto_refresh: true,
+            sync_scroll: true,
+            full_width: false,
+            wrap_code_blocks: false,
+            raw_html: RawHtmlMode::Escape,
+            open_local_links_in_app: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
     pub schema_version: u32,
     pub interface: InterfaceSettings,
@@ -292,6 +324,7 @@ pub struct Settings {
     pub git: GitSettings,
     pub tool_views: ToolViewsSettings,
     pub diff: DiffSettings,
+    pub markdown: MarkdownSettings,
     pub keybindings: BTreeMap<String, String>,
 }
 
@@ -306,6 +339,7 @@ impl Default for Settings {
             git: GitSettings::default(),
             tool_views: ToolViewsSettings::default(),
             diff: DiffSettings::default(),
+            markdown: MarkdownSettings::default(),
             keybindings: BTreeMap::new(),
         }
     }
@@ -699,6 +733,12 @@ mod tests {
         assert!(settings.diff.show_line_numbers);
         assert!(settings.diff.show_intraline);
         assert!(settings.diff.auto_refresh);
+        assert!(settings.markdown.auto_refresh);
+        assert!(settings.markdown.sync_scroll);
+        assert!(!settings.markdown.full_width);
+        assert!(!settings.markdown.wrap_code_blocks);
+        assert_eq!(settings.markdown.raw_html, RawHtmlMode::Escape);
+        assert!(settings.markdown.open_local_links_in_app);
         assert!(settings.validate().is_ok());
     }
 
@@ -708,6 +748,7 @@ mod tests {
         let root = value.as_object_mut().expect("root object");
         root.remove("toolViews");
         root.remove("diff");
+        root.remove("markdown");
         for field in ["autoResize", "showShell", "showCwd", "confirmStop"] {
             root["terminal"].as_object_mut().unwrap().remove(field);
         }

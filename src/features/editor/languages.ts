@@ -88,6 +88,9 @@ export const LANGUAGE_BY_EXTENSION: Readonly<Record<string, LanguageId>> = {
   svg: "xml",
   md: "markdown",
   markdown: "markdown",
+  mdown: "markdown",
+  mkd: "markdown",
+  mkdn: "markdown",
 };
 
 /** Languages covered by the three approved external formatters (Q-23). */

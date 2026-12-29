@@ -25,7 +25,7 @@ describe("ToolRail", () => {
       </SettingsProvider>,
     );
     const rail = screen.getByRole("navigation", { name: "Tool views" });
-    const labels = ["Explorer", "Search", "Terminal", "Git", "Diff", "Outline"];
+    const labels = ["Explorer", "Search", "Terminal", "Git", "Diff", "Markdown Preview", "Outline"];
     for (const label of labels) {
       expect(within(rail).getByRole("button", { name: label })).toBeTruthy();
     }

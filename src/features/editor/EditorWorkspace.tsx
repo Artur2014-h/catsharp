@@ -55,6 +55,7 @@ export type EditorWorkspaceHandle = {
   redo: () => boolean;
   format: () => Promise<boolean>;
   revealSearchMatch: (docId: string, lineNumber: number, range?: SearchRange) => boolean;
+  revealLine: (lineNumber: number) => boolean;
 };
 
 type TabBarProps = {
@@ -322,6 +323,12 @@ function PaneView({
   const dirty = activeState?.dirty ?? false;
   const directoryHint = document ? documentDirectoryHint(document) : null;
   const detected = document ? detectLanguageId(document.title) : "plaintext";
+  const isMarkdown =
+    document && activeTab
+      ? resolveLanguageId(document.title, activeTab.languageOverride) === "markdown"
+      : false;
+  const previewOpen =
+    isActivePane && documents.activeTool === "markdown" && documents.sidebarVisible;
   const panelProps = activeTab
     ? { role: "tabpanel", "aria-labelledby": `tab-${activeTab.id}` }
     : {};
@@ -413,6 +420,19 @@ function PaneView({
                 </option>
               ))}
             </select>
+            {isActivePane && isMarkdown ? (
+              <button
+                type="button"
+                className={`button button--compact editor-preview-button${
+                  previewOpen ? " button--primary" : ""
+                }`}
+                aria-pressed={previewOpen}
+                title={t("markdownPreview.toggleHint")}
+                onClick={() => documents.toggleTool("markdown")}
+              >
+                {t("markdownPreview.open")}
+              </button>
+            ) : null}
           </>
           ) : (
             <span className="editor-header__note">{t("editor.placeholder.hint")}</span>
@@ -705,6 +725,8 @@ export const EditorWorkspace = forwardRef<EditorWorkspaceHandle>(function Editor
         pendingRevealRef.current = { docId, lineNumber, range };
         return tryRevealPending();
       },
+      revealLine: (lineNumber) =>
+        activeTabId ? pool.revealRange(activeTabId, lineNumber) : false,
     }),
     [activeTabId, documents, pool, tryRevealPending],
   );

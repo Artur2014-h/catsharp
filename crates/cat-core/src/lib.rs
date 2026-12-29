@@ -9,6 +9,7 @@ pub mod config;
 pub mod db;
 pub mod diff;
 pub mod error;
+pub mod external;
 pub mod files;
 pub mod formatters;
 pub mod git;

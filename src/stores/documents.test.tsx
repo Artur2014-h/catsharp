@@ -76,7 +76,7 @@ function makeBootstrap(documentCount: number): Bootstrap_Serialize {
   return {
     app: {
       name: "cat#",
-      version: "0.9.1",
+      version: "0.10.0",
       identifier: "com.catsharp.desktop",
       settingsSchemaVersion: 1,
       dbSchemaVersion: 2,

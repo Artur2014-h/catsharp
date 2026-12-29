@@ -83,6 +83,8 @@ export function SettingsModal({
     setDraft((current) => ({ ...current, toolViews: { ...current.toolViews, ...patch } }));
   const patchDiff = (patch: Partial<Settings["diff"]>) =>
     setDraft((current) => ({ ...current, diff: { ...current.diff, ...patch } }));
+  const patchMarkdown = (patch: Partial<Settings["markdown"]>) =>
+    setDraft((current) => ({ ...current, markdown: { ...current.markdown, ...patch } }));
 
   const selectSection = (next: SectionId, focus = false) => {
     setSection(next);
@@ -434,6 +436,75 @@ export function SettingsModal({
                 />
                 <span>{t("settings.diffAutoRefresh")}</span>
                 <small className="settings-field__hint">{t("settings.diffAutoRefresh.desc")}</small>
+              </label>
+            </fieldset>
+            <fieldset className="settings-group">
+              <legend>{t("settings.section.markdown")}</legend>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.markdown.autoRefresh}
+                  onChange={(event) => patchMarkdown({ autoRefresh: event.target.checked })}
+                />
+                <span>{t("settings.markdownAutoRefresh")}</span>
+                <small className="settings-field__hint">{t("settings.markdownAutoRefresh.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.markdown.syncScroll}
+                  onChange={(event) => patchMarkdown({ syncScroll: event.target.checked })}
+                />
+                <span>{t("settings.markdownSyncScroll")}</span>
+                <small className="settings-field__hint">{t("settings.markdownSyncScroll.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.markdown.fullWidth}
+                  onChange={(event) => patchMarkdown({ fullWidth: event.target.checked })}
+                />
+                <span>{t("settings.markdownFullWidth")}</span>
+                <small className="settings-field__hint">{t("settings.markdownFullWidth.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.markdown.wrapCodeBlocks}
+                  onChange={(event) => patchMarkdown({ wrapCodeBlocks: event.target.checked })}
+                />
+                <span>{t("settings.markdownWrapCodeBlocks")}</span>
+                <small className="settings-field__hint">
+                  {t("settings.markdownWrapCodeBlocks.desc")}
+                </small>
+              </label>
+              <label className="settings-field">
+                <span>{t("settings.markdownRawHtml")}</span>
+                <select
+                  value={draft.markdown.rawHtml}
+                  onChange={(event) =>
+                    patchMarkdown({
+                      rawHtml: event.target.value as Settings["markdown"]["rawHtml"],
+                    })
+                  }
+                >
+                  <option value="escape">{t("settings.markdownRawHtmlEscape")}</option>
+                  <option value="strip">{t("settings.markdownRawHtmlStrip")}</option>
+                </select>
+                <small className="settings-field__hint">{t("settings.markdownRawHtml.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.markdown.openLocalLinksInApp}
+                  onChange={(event) =>
+                    patchMarkdown({ openLocalLinksInApp: event.target.checked })
+                  }
+                />
+                <span>{t("settings.markdownOpenLocalLinks")}</span>
+                <small className="settings-field__hint">
+                  {t("settings.markdownOpenLocalLinks.desc")}
+                </small>
               </label>
             </fieldset>
             </>

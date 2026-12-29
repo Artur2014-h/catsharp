@@ -106,6 +106,7 @@ export function restoreActiveTool(session: SessionState_Serialize): ToolId {
     raw === "terminal" ||
     raw === "git" ||
     raw === "diff" ||
+    raw === "markdown" ||
     raw === "outline"
   ) {
     return raw;

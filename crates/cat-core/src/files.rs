@@ -1202,6 +1202,129 @@ impl FileService {
             content_type,
         })
     }
+
+    /// Serves a raster asset referenced by an open document (Markdown preview).
+    /// The raw relative path may contain `.` and `..` segments for workspace
+    /// documents, but it is lexically normalised and must stay inside the
+    /// workspace root; external documents keep their own directory as the
+    /// strict scope. Absolute paths, backslashes and invalid names are rejected.
+    pub fn read_asset_by_path(&self, doc_id: &str, raw: &str) -> Result<AssetBlob, AppError> {
+        if raw.is_empty() || raw.len() > 4096 {
+            return Err(AppError::user(ErrorCode::NotFound));
+        }
+        let inner = self.lock()?;
+        let entry = inner
+            .documents
+            .get(doc_id)
+            .ok_or_else(|| AppError::user(ErrorCode::NotFound))?;
+        let rel = match &entry.location {
+            Location::Workspace { rel: doc_rel } => resolve_workspace_asset_path(doc_rel, raw)?,
+            Location::External { .. } | Location::Untitled => RelPath::parse(raw)?,
+        };
+        if rel.is_root() {
+            return Err(AppError::user(ErrorCode::NotFound));
+        }
+        let content_type =
+            asset_content_type(&rel).ok_or_else(|| AppError::user(ErrorCode::NotFound))?;
+        let bytes = match &entry.location {
+            Location::Workspace { .. } => {
+                let ws = inner
+                    .workspace
+                    .as_ref()
+                    .ok_or_else(|| AppError::user(ErrorCode::NotFound))?;
+                winfs::read_asset_under_root(&ws.root, &RelPath::root(), &rel, MAX_ASSET_BYTES)?
+            }
+            Location::External { parent, .. } => {
+                winfs::read_asset_at(parent, &rel, MAX_ASSET_BYTES)?
+            }
+            Location::Untitled => {
+                let ws = inner
+                    .workspace
+                    .as_ref()
+                    .ok_or_else(|| AppError::user(ErrorCode::NotFound))?;
+                winfs::read_asset_at(&ws.root, &rel, MAX_ASSET_BYTES)?
+            }
+        };
+        Ok(AssetBlob {
+            bytes,
+            content_type,
+        })
+    }
+}
+
+impl FileService {
+    /// Serves a raster asset for a workspace document using a
+    /// workspace-root-relative path (used by the `/workspace/` cat-asset
+    /// route so Markdown images can reference sibling/parent directories
+    /// without `..` segments in URLs). The path must be a strict `RelPath`
+    /// inside the workspace and belong to a workspace document.
+    pub fn read_workspace_asset(&self, doc_id: &str, rel: &RelPath) -> Result<AssetBlob, AppError> {
+        if rel.is_root() {
+            return Err(AppError::user(ErrorCode::NotFound));
+        }
+        let inner = self.lock()?;
+        let entry = inner
+            .documents
+            .get(doc_id)
+            .ok_or_else(|| AppError::user(ErrorCode::NotFound))?;
+        if !matches!(entry.location, Location::Workspace { .. }) {
+            return Err(AppError::user(ErrorCode::NotFound));
+        }
+        let content_type =
+            asset_content_type(rel).ok_or_else(|| AppError::user(ErrorCode::NotFound))?;
+        let ws = inner
+            .workspace
+            .as_ref()
+            .ok_or_else(|| AppError::user(ErrorCode::NotFound))?;
+        let bytes = winfs::read_asset_under_root(&ws.root, &RelPath::root(), rel, MAX_ASSET_BYTES)?;
+        Ok(AssetBlob {
+            bytes,
+            content_type,
+        })
+    }
+}
+
+fn resolve_workspace_asset_path(doc_rel: &RelPath, raw: &str) -> Result<RelPath, AppError> {
+    let invalid = |reason: &str| {
+        AppError::user(ErrorCode::InvalidPath).with_param("reason", reason.to_owned())
+    };
+    if raw.is_empty()
+        || raw.starts_with('/')
+        || raw.starts_with('\\')
+        || raw.contains('\\')
+        || raw.contains('\0')
+    {
+        return Err(invalid("asset path must be a relative forward-slash path"));
+    }
+    let mut components: Vec<LeafName> = doc_rel
+        .parent_and_leaf()
+        .map(|(parent, _)| parent.components().to_vec())
+        .unwrap_or_default();
+    for part in raw.split('/') {
+        match part {
+            "" => return Err(invalid("empty asset path component")),
+            "." => continue,
+            ".." => {
+                if components.pop().is_none() {
+                    return Err(AppError::user(ErrorCode::PathOutsideScope));
+                }
+            }
+            _ => {
+                let leaf = LeafName::parse(part)
+                    .map_err(|_| invalid("asset path component is not a valid name"))?;
+                components.push(leaf);
+            }
+        }
+    }
+    if components.is_empty() {
+        return Err(AppError::user(ErrorCode::PathOutsideScope));
+    }
+    let joined = components
+        .iter()
+        .map(LeafName::as_str)
+        .collect::<Vec<_>>()
+        .join("/");
+    RelPath::parse(&joined)
 }
 
 pub fn asset_content_type(rel: &RelPath) -> Option<&'static str> {
@@ -2137,6 +2260,134 @@ mod tests {
             .expect_err("closed workspace");
         assert_eq!(denied.code, ErrorCode::NotFound);
         let _ = outside_png;
+    }
+
+    #[test]
+    fn markdown_asset_paths_resolve_relative_to_document_within_scope() {
+        let dir = TempDir::new("md-assets");
+        let ws = TempDir::new("md-assets-ws");
+        write(&ws.path().join("docs").join("guide.md"), b"# guide");
+        write(&ws.path().join("docs").join("pic.png"), b"DOCPNG");
+        write(&ws.path().join("images").join("root.png"), b"ROOTPNG");
+        write(&ws.path().join("root.gif"), b"ROOTGIF");
+        write(&ws.path().join("images").join("vector.svg"), b"<svg/>");
+        let external_doc = dir.path().join("external.md");
+        write(&external_doc, b"external");
+        write(&dir.path().join("sibling.png"), b"SIBLING");
+        write(&dir.path().join("local.png"), b"LOCAL");
+
+        let service = FileService::new();
+        open_ws(&service, &ws);
+        let guide = service
+            .open_workspace_document("docs/guide.md")
+            .expect("open guide");
+
+        assert_eq!(
+            service
+                .read_asset_by_path(&guide.doc_id, "pic.png")
+                .expect("relative in doc dir")
+                .bytes,
+            b"DOCPNG"
+        );
+        assert_eq!(
+            service
+                .read_asset_by_path(&guide.doc_id, "./pic.png")
+                .expect("./ normalized")
+                .bytes,
+            b"DOCPNG"
+        );
+        assert_eq!(
+            service
+                .read_asset_by_path(&guide.doc_id, "../images/root.png")
+                .expect("parent within workspace")
+                .bytes,
+            b"ROOTPNG"
+        );
+        assert_eq!(
+            service
+                .read_asset_by_path(&guide.doc_id, "../root.gif")
+                .expect("workspace root")
+                .bytes,
+            b"ROOTGIF"
+        );
+        assert_eq!(
+            service
+                .read_asset_by_path(&guide.doc_id, "../doc/../docs/pic.png")
+                .expect("normalized segments")
+                .bytes,
+            b"DOCPNG"
+        );
+        assert_eq!(
+            service
+                .read_asset_by_path(&guide.doc_id, "../../outside.png")
+                .expect_err("escaping workspace root")
+                .code,
+            ErrorCode::PathOutsideScope
+        );
+        assert_eq!(
+            service
+                .read_asset_by_path(&guide.doc_id, "/absolute.png")
+                .expect_err("absolute path")
+                .code,
+            ErrorCode::InvalidPath
+        );
+        assert_eq!(
+            service
+                .read_asset_by_path(&guide.doc_id, "..\\images\\root.png")
+                .expect_err("backslash path")
+                .code,
+            ErrorCode::InvalidPath
+        );
+        assert_eq!(
+            service
+                .read_asset_by_path(&guide.doc_id, "../images/vector.svg")
+                .expect_err("SVG rejected")
+                .code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            service
+                .read_asset_by_path(&guide.doc_id, "missing.png")
+                .expect_err("missing")
+                .code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            service
+                .read_asset_by_path("unknown-doc", "pic.png")
+                .expect_err("unknown doc")
+                .code,
+            ErrorCode::NotFound
+        );
+
+        // External documents stay inside their own directory.
+        let grant = service.add_grant_from_path(&external_doc).expect("grant");
+        let ext = service
+            .open_grant_document(&grant.grant_id)
+            .expect("open ext");
+        assert_eq!(
+            service
+                .read_asset_by_path(&ext.doc_id, "local.png")
+                .expect("same folder")
+                .bytes,
+            b"LOCAL"
+        );
+        assert_eq!(
+            service
+                .read_asset_by_path(&ext.doc_id, "../sibling.png")
+                .expect_err("external traversal")
+                .code,
+            ErrorCode::InvalidPath
+        );
+
+        let untitled = service.create_untitled().expect("untitled");
+        assert_eq!(
+            service
+                .read_asset_by_path(&untitled.doc_id, "root.gif")
+                .expect("untitled workspace root")
+                .bytes,
+            b"ROOTGIF"
+        );
     }
 
     #[test]

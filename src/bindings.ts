@@ -141,6 +141,11 @@ export const commands = {
 	gitWorktreeDiff: (path: string, scope: GitDiffScope, options?: InvokeOptions) => __TAURI_INVOKE<DiffPair_Serialize>("git_worktree_diff", { path, scope }, options),
 	gitCommitDiff: (hash: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<DiffPair_Serialize>("git_commit_diff", { hash, path }, options),
 	gitCompareCommits: (leftHash: string, rightHash: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<DiffPair_Serialize>("git_compare_commits", { leftHash, rightHash, path }, options),
+	/**
+	 * Opens an explicitly clicked external Markdown link (http/https/mailto) with
+	 * the system default handler after strict scheme validation in cat-core.
+	 */
+	openExternalLink: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_external_link", { url }, options),
 };
 
 /** Built-in Tauri events */
@@ -693,11 +698,22 @@ export type LoadedDocument_Serialize = {
 	readOnly: boolean,
 };
 
+export type MarkdownSettings = {
+	autoRefresh: boolean,
+	syncScroll: boolean,
+	fullWidth: boolean,
+	wrapCodeBlocks: boolean,
+	rawHtml: RawHtmlMode,
+	openLocalLinksInApp: boolean,
+};
+
 export type NewEntryKind = "file" | "dir";
 
 export type PaneSnapshot = {
 	paneId: string,
 };
+
+export type RawHtmlMode = "escape" | "strip";
 
 export type RestoredDocument = RestoredDocument_Serialize | RestoredDocument_Deserialize;
 
@@ -895,6 +911,7 @@ export type Settings_Deserialize = {
 	git: GitSettings_Deserialize,
 	toolViews: ToolViewsSettings,
 	diff: DiffSettings,
+	markdown: MarkdownSettings,
 	keybindings: { [key in string]: string },
 };
 
@@ -907,6 +924,7 @@ export type Settings_Serialize = {
 	git: GitSettings_Serialize,
 	toolViews: ToolViewsSettings,
 	diff: DiffSettings,
+	markdown: MarkdownSettings,
 	keybindings: { [key in string]: string },
 };
 

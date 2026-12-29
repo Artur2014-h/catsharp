@@ -52,6 +52,14 @@ export const DEFAULT_SETTINGS: Settings = {
     showIntraline: true,
     autoRefresh: true,
   },
+  markdown: {
+    autoRefresh: true,
+    syncScroll: true,
+    fullWidth: false,
+    wrapCodeBlocks: false,
+    rawHtml: "escape",
+    openLocalLinksInApp: true,
+  },
   keybindings: {},
 };
 

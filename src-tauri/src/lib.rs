@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use cat_core::close::CloseRequestOutcome;
 use cat_core::error::{ErrorCode, ErrorKind};
-use cat_core::path::RelPath;
 use specta_typescript::Typescript;
 use tauri::http::{Method, Request, Response, StatusCode};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
@@ -110,7 +109,8 @@ pub fn specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::git::git_commit_files,
             commands::git::git_worktree_diff,
             commands::git::git_commit_diff,
-            commands::git::git_compare_commits
+            commands::git::git_compare_commits,
+            commands::external::open_external_link
         ])
 }
 
@@ -177,12 +177,17 @@ fn asset_protocol_response(
         );
     }
 
-    let Some(rest) = path.strip_prefix("/doc/") else {
+    let workspace_route = path.strip_prefix("/workspace/");
+    let rest = workspace_route.or_else(|| path.strip_prefix("/doc/"));
+    let Some(rest) = rest else {
         return asset_empty(StatusCode::NOT_FOUND);
     };
     let Some((doc_id, encoded)) = rest.split_once('/') else {
         return asset_empty(StatusCode::NOT_FOUND);
     };
+    // `doc_id` is intentionally kept in its URL-encoded form: backend document
+    // IDs are validated opaque identifiers (UUIDs) and are never decoded into
+    // filesystem paths or user-controlled names.
     if doc_id.is_empty() || encoded.is_empty() {
         return asset_empty(StatusCode::NOT_FOUND);
     }
@@ -193,12 +198,15 @@ fn asset_protocol_response(
         Ok(decoded) => decoded,
         Err(_) => return asset_empty(StatusCode::NOT_FOUND),
     };
-    let rel = match RelPath::parse(&decoded) {
-        Ok(rel) if !rel.is_root() => rel,
-        _ => return asset_empty(StatusCode::NOT_FOUND),
+    let read = if workspace_route.is_some() {
+        match cat_core::path::RelPath::parse(&decoded) {
+            Ok(rel) if !rel.is_root() => state.files.read_workspace_asset(doc_id, &rel),
+            _ => return asset_empty(StatusCode::NOT_FOUND),
+        }
+    } else {
+        state.files.read_asset_by_path(doc_id, &decoded)
     };
-
-    match state.files.read_asset(doc_id, &rel) {
+    match read {
         Ok(asset) => asset_bytes(StatusCode::OK, asset.content_type, Cow::Owned(asset.bytes)),
         Err(error) => match error.code {
             ErrorCode::FileTooLarge => asset_empty(StatusCode::PAYLOAD_TOO_LARGE),
@@ -370,7 +378,8 @@ pub fn run() {
             commands::git::git_commit_files,
             commands::git::git_worktree_diff,
             commands::git::git_commit_diff,
-            commands::git::git_compare_commits
+            commands::git::git_compare_commits,
+            commands::external::open_external_link
         ])
         .register_uri_scheme_protocol("cat-asset", |app, request| {
             let state = app.app_handle().state::<AppState>();
