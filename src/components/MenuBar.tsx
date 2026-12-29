@@ -6,9 +6,7 @@ import { CatLogoIcon } from "./icons";
 
 export type MenuBarProps = {
   sidebarVisible: boolean;
-  terminalVisible: boolean;
   onToggleSidebar: () => void;
-  onToggleTerminal: () => void;
   onShowAbout: () => void;
   onNewFile: () => void;
   onOpenFile: () => void;
@@ -19,7 +17,6 @@ export type MenuBarProps = {
   onUndo: () => void;
   onRedo: () => void;
   onFindReplace: () => void;
-  onSearchProject: () => void;
   onFormatDocument: () => void;
   onSplitRight: () => void;
   onSplitDown: () => void;
@@ -33,7 +30,6 @@ export type MenuBarProps = {
   canClose: boolean;
   canEdit: boolean;
   canFind: boolean;
-  canSearchProject: boolean;
   canFormat: boolean;
   canSplit: boolean;
   canClosePane: boolean;
@@ -54,7 +50,7 @@ function MenuItemButton(props: {
   checked?: boolean;
   checkRole?: "menuitemradio" | "menuitemcheckbox";
   disabled?: boolean;
-  title?: string;
+  title?: string | undefined;
   onSelect?: () => void;
   children: ReactNode;
 }) {
@@ -83,9 +79,7 @@ function MenuItemButton(props: {
 export function MenuBar(props: MenuBarProps) {
   const {
     sidebarVisible,
-    terminalVisible,
     onToggleSidebar,
-    onToggleTerminal,
     onShowAbout,
     onNewFile,
     onOpenFile,
@@ -96,7 +90,6 @@ export function MenuBar(props: MenuBarProps) {
     onUndo,
     onRedo,
     onFindReplace,
-    onSearchProject,
     onFormatDocument,
     onSplitRight,
     onSplitDown,
@@ -110,7 +103,6 @@ export function MenuBar(props: MenuBarProps) {
     canClose,
     canEdit,
     canFind,
-    canSearchProject,
     canFormat,
     canSplit,
     canClosePane,
@@ -313,12 +305,6 @@ export function MenuBar(props: MenuBarProps) {
               <MenuItemButton disabled={!canFind} onSelect={() => runAndClose(onFindReplace)}>
                 {t("menu.edit.findReplace")}
               </MenuItemButton>
-              <MenuItemButton
-                disabled={!canSearchProject}
-                onSelect={() => runAndClose(onSearchProject)}
-              >
-                {t("menu.edit.searchProject")}
-              </MenuItemButton>
               <div className="menu__separator" role="separator" />
               <MenuItemButton disabled={!canFormat} onSelect={() => runAndClose(onFormatDocument)}>
                 {t("menu.edit.format")}
@@ -333,26 +319,32 @@ export function MenuBar(props: MenuBarProps) {
                 checkRole="menuitemcheckbox"
                 onSelect={() => runAndClose(onToggleSidebar)}
               >
-                {t("menu.view.sidebar")}
-              </MenuItemButton>
-              <MenuItemButton
-                checked={terminalVisible}
-                checkRole="menuitemcheckbox"
-                onSelect={() => runAndClose(onToggleTerminal)}
-              >
-                {t("menu.view.terminal")}
+                {t("menu.view.toolPanel")}
               </MenuItemButton>
               <div className="menu__separator" role="separator" />
               <div className="menu__group-label">{t("menu.view.panes")}</div>
-              <MenuItemButton disabled={!canSplit} onSelect={() => runAndClose(onSplitRight)}>
+              <MenuItemButton
+                disabled={!canSplit}
+                title={!canSplit ? t("menu.view.splitNeedsTabs") : undefined}
+                onSelect={() => runAndClose(onSplitRight)}
+              >
                 {t("menu.view.splitRight")}
               </MenuItemButton>
-              <MenuItemButton disabled={!canSplit} onSelect={() => runAndClose(onSplitDown)}>
+              <MenuItemButton
+                disabled={!canSplit}
+                title={!canSplit ? t("menu.view.splitNeedsTabs") : undefined}
+                onSelect={() => runAndClose(onSplitDown)}
+              >
                 {t("menu.view.splitDown")}
               </MenuItemButton>
               <MenuItemButton disabled={!canClosePane} onSelect={() => runAndClose(onClosePane)}>
                 {t("menu.view.closePane")}
               </MenuItemButton>
+              {!canSplit ? (
+                <div className="menu__hint" role="presentation">
+                  {t("menu.view.splitNeedsTabs")}
+                </div>
+              ) : null}
             </>
           ) : null}
 

@@ -11,6 +11,12 @@ import {
 } from "../editor/layout";
 import type { LanguageId } from "../editor/languages";
 import type { SessionSnapshot } from "../../services/session";
+import {
+  DEFAULT_TOOL_ID,
+  parseToolStatesJson,
+  serializeToolStates,
+  type ToolId,
+} from "../tools/types";
 
 function serializeNode(node: LayoutNode): SessionLayoutNode {
   if (node.type === "pane") return { type: "pane", paneId: node.paneId };
@@ -49,9 +55,10 @@ function restoreNode(node: SessionLayoutNode, restore: MutableRestore): LayoutNo
 export function buildSessionSnapshot(
   layout: EditorLayoutState,
   sidebarVisible: boolean,
-  terminalVisible: boolean,
+  activeTool: ToolId,
   sidebarWidth: number,
   draftIds: Record<string, string>,
+  toolStates: Record<string, unknown> = {},
 ): SessionSnapshot {
   const paneIds = listPaneIds(layout.tree);
   const panes = paneIds.map((paneId) => ({ paneId }));
@@ -78,10 +85,38 @@ export function buildSessionSnapshot(
     panes,
     tabs,
     sidebarVisible,
-    terminalVisible,
+    terminalVisible: sidebarVisible && activeTool === "terminal",
     sidebarWidth: Math.round(sidebarWidth),
     activePaneId: layout.activePaneId,
+    activeTool,
+    toolStatesJson: serializeToolStates(toolStates),
   };
+}
+
+/**
+ * Restores the active Tool Views tab from the persisted session. Older
+ * snapshots have no `activeTool`; a visible terminal panel maps to the
+ * terminal tool for backward compatibility.
+ */
+export function restoreActiveTool(session: SessionState_Serialize): ToolId {
+  const raw = session.activeTool;
+  if (
+    raw === "explorer" ||
+    raw === "search" ||
+    raw === "terminal" ||
+    raw === "git" ||
+    raw === "diff" ||
+    raw === "outline"
+  ) {
+    return raw;
+  }
+  if (session.terminalVisible && session.sidebarVisible) return "terminal";
+  return DEFAULT_TOOL_ID;
+}
+
+export function restoreToolStates(session: SessionState_Serialize): Record<string, unknown> {
+  if (!session.toolStatesJson) return {};
+  return parseToolStatesJson(session.toolStatesJson);
 }
 
 /**

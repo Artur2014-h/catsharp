@@ -31,7 +31,7 @@ function sampleLayout() {
 describe("session layout serialization", () => {
   it("serializes canonical layout, pane order, tab positions, active flags and drafts", () => {
     const state = sampleLayout();
-    const snapshot = buildSessionSnapshot(state, false, true, 341.4, { "doc-3": "draft-3" });
+    const snapshot = buildSessionSnapshot(state, false, "terminal", 341.4, { "doc-3": "draft-3" });
     expect(snapshot.layout).toEqual({
       type: "split",
       dir: "row",
@@ -47,7 +47,9 @@ describe("session layout serialization", () => {
     });
     expect(snapshot.panes.map((pane) => pane.paneId)).toEqual(["pane-1", "pane-2", "pane-3"]);
     expect(snapshot.sidebarVisible).toBe(false);
-    expect(snapshot.terminalVisible).toBe(true);
+    expect(snapshot.activeTool).toBe("terminal");
+    expect(snapshot.terminalVisible).toBe(false);
+    expect(snapshot.toolStatesJson).toBe("{}");
     expect(snapshot.sidebarWidth).toBe(341);
     expect(snapshot.activePaneId).toBe("pane-2");
     expect(snapshot.tabs).toEqual([
@@ -83,7 +85,18 @@ describe("session layout serialization", () => {
 
   it("restores arbitrary split trees with order, active tabs, overrides and active pane", () => {
     const original = sampleLayout();
-    const snapshot = buildSessionSnapshot(original, true, false, 300, { "doc-3": "draft-3" });
+    const snapshot = buildSessionSnapshot(
+      original,
+      true,
+      "explorer",
+      300,
+      { "doc-3": "draft-3" },
+      { explorer: { expanded: ["src"], selected: "src/a.ts", scrollTop: 12 } },
+    );
+    expect(snapshot.terminalVisible).toBe(false);
+    expect(JSON.parse(snapshot.toolStatesJson ?? "{}")).toEqual({
+      explorer: { expanded: ["src"], selected: "src/a.ts", scrollTop: 12 },
+    });
     const restored = restoreLayoutState({
       layout: snapshot.layout as SessionState_Serialize["layout"],
       panes: snapshot.panes,
@@ -96,6 +109,8 @@ describe("session layout serialization", () => {
       terminalVisible: false,
       sidebarWidth: 300,
       activePaneId: snapshot.activePaneId ?? null,
+      activeTool: snapshot.activeTool ?? "explorer",
+      toolStatesJson: snapshot.toolStatesJson ?? "{}",
       documents: [],
     });
     expect(listPaneIds(restored.tree)).toEqual(["pane-1", "pane-2", "pane-3"]);
@@ -140,6 +155,8 @@ describe("session layout serialization", () => {
       terminalVisible: false,
       sidebarWidth: 260,
       activePaneId: "p1",
+      activeTool: "explorer",
+      toolStatesJson: "{}",
       documents: [],
     } as unknown as SessionState_Serialize);
     expect(restored.tree.type).toBe("split");
@@ -186,6 +203,8 @@ describe("session layout serialization", () => {
       terminalVisible: false,
       sidebarWidth: 260,
       activePaneId: "missing",
+      activeTool: "explorer",
+      toolStatesJson: "{}",
       documents: [],
     } as SessionState_Serialize);
     expect(restored.activePaneId).toBe("p1");

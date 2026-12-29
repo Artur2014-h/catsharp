@@ -21,6 +21,9 @@ import {
   activatePane as activatePaneInLayout,
   activateTab as activateTabInLayout,
   activeTabOfPane,
+  canSplitLayout as canSplitLayoutModel,
+  collapseToSinglePane,
+  countEligibleTabs,
   createInitialLayout,
   findPaneIdForTab,
   findTabIdForDocument,
@@ -46,8 +49,11 @@ import { DraftJournal } from "../features/session/draftJournal";
 import {
   buildSessionSnapshot,
   maxNumericSuffix,
+  restoreActiveTool,
   restoreLayoutState,
+  restoreToolStates,
 } from "../features/session/sessionLayout";
+import { DEFAULT_TOOL_ID, type ToolId } from "../features/tools/types";
 import { useCloseHandshake } from "../features/session/useCloseHandshake";
 import { useI18n } from "../i18n";
 import { formatDocument } from "../services/editor";
@@ -184,15 +190,23 @@ export type DocumentsContextValue = {
   // Tabs and split panes.
   layout: EditorLayoutState;
   documentStates: Record<string, DocumentViewState>;
-  // Persisted panel session state (SQLite ui_state).
+  // Persisted Tool Views / panel session state (SQLite ui_state).
   sidebarVisible: boolean;
-  terminalVisible: boolean;
+  activeTool: ToolId;
   sidebarWidth: number;
   setSidebarVisible: (visible: boolean) => void;
-  setTerminalVisible: (visible: boolean) => void;
+  setActiveTool: (tool: ToolId) => void;
+  activateTool: (tool: ToolId) => void;
+  toggleTool: (tool: ToolId) => void;
   toggleSidebar: () => void;
-  toggleTerminal: () => void;
   setSidebarWidth: (width: number) => void;
+  /** Opaque per-tool view state persisted inside the existing session snapshot. */
+  toolStates: Record<string, unknown>;
+  setToolState: (toolId: string, state: unknown) => void;
+  /** True once session bootstrap (workspace, tools, tabs, drafts) finished. */
+  sessionReady: boolean;
+  /** True when at least two open tabs with live document sessions exist. */
+  canSplit: boolean;
   workspace: WorkspaceInfo | null;
   settingsError: AppError | null;
   settingsPath: string | null;
@@ -230,7 +244,9 @@ const DocumentsContext = createContext<DocumentsContextValue | null>(null);
 export function DocumentsProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
   const { t, formatError: formatAppError } = useI18n();
-  const { settings } = useSettings();
+  const { settings, loaded: settingsLoaded } = useSettings();
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
 
   const [sessions, setSessionsState] = useState<Record<string, DocumentSession>>({});
   const sessionsRef = useRef<Record<string, DocumentSession>>({});
@@ -251,8 +267,10 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
   // Persisted panel/session state.
   const [sidebarVisible, setSidebarVisibleState] = useState(true);
   const sidebarVisibleRef = useRef(true);
-  const [terminalVisible, setTerminalVisibleState] = useState(false);
-  const terminalVisibleRef = useRef(false);
+  const [activeTool, setActiveToolState] = useState<ToolId>(DEFAULT_TOOL_ID);
+  const activeToolRef = useRef<ToolId>(DEFAULT_TOOL_ID);
+  const [toolStates, setToolStatesState] = useState<Record<string, unknown>>({});
+  const toolStatesRef = useRef<Record<string, unknown>>({});
   const [sidebarWidth, setSidebarWidthState] = useState(SIDE_PANEL_DEFAULT_WIDTH);
   const sidebarWidthRef = useRef(SIDE_PANEL_DEFAULT_WIDTH);
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
@@ -265,18 +283,47 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     sidebarVisibleRef.current = visible;
     setSidebarVisibleState(visible);
   }, []);
-  const setTerminalVisible = useCallback((visible: boolean) => {
-    terminalVisibleRef.current = visible;
-    setTerminalVisibleState(visible);
+  const setActiveTool = useCallback((tool: ToolId) => {
+    activeToolRef.current = tool;
+    setActiveToolState(tool);
   }, []);
+  const activateTool = useCallback(
+    (tool: ToolId) => {
+      activeToolRef.current = tool;
+      setActiveToolState(tool);
+      sidebarVisibleRef.current = true;
+      setSidebarVisibleState(true);
+    },
+    [],
+  );
+  const toggleTool = useCallback(
+    (tool: ToolId) => {
+      if (activeToolRef.current === tool && sidebarVisibleRef.current) {
+        sidebarVisibleRef.current = false;
+        setSidebarVisibleState(false);
+      } else {
+        activeToolRef.current = tool;
+        setActiveToolState(tool);
+        sidebarVisibleRef.current = true;
+        setSidebarVisibleState(true);
+      }
+    },
+    [],
+  );
   const toggleSidebar = useCallback(
     () => setSidebarVisible(!sidebarVisibleRef.current),
     [setSidebarVisible],
   );
-  const toggleTerminal = useCallback(
-    () => setTerminalVisible(!terminalVisibleRef.current),
-    [setTerminalVisible],
-  );
+  const setToolState = useCallback((toolId: string, state: unknown) => {
+    const next = { ...toolStatesRef.current, [toolId]: state };
+    toolStatesRef.current = next;
+    setToolStatesState(next);
+    scheduleSessionSaveRef.current();
+  }, []);
+  const restoreToolStatesFromSession = useCallback((states: Record<string, unknown>) => {
+    toolStatesRef.current = states;
+    setToolStatesState(states);
+  }, []);
   const setSidebarWidth = useCallback((width: number) => {
     const clamped = Math.max(
       SIDE_PANEL_MIN_WIDTH,
@@ -386,12 +433,16 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     const run = sessionSaveChainRef.current.then(async () => {
       if (!sessionReadyRef.current) return;
       try {
+        const toolViewSettings = settingsRef.current.toolViews;
         const snapshot = buildSessionSnapshot(
           layoutRef.current,
           sidebarVisibleRef.current,
-          terminalVisibleRef.current,
-          sidebarWidthRef.current,
+          toolViewSettings.rememberActiveTool ? activeToolRef.current : DEFAULT_TOOL_ID,
+          toolViewSettings.preservePanelWidth
+            ? sidebarWidthRef.current
+            : SIDE_PANEL_DEFAULT_WIDTH,
           draftIdsRef.current,
+          toolViewSettings.preserveState ? toolStatesRef.current : {},
         );
         await saveSessionService(snapshot);
       } catch (error) {
@@ -509,6 +560,21 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       if (!nextLayout.panes[nextLayout.activePaneId]) {
         const first = listPaneIds(nextLayout.tree)[0];
         if (first) nextLayout = activatePaneInLayout(nextLayout, first);
+      }
+      // When fewer than two live tabs remain, a split layout is no longer
+      // useful: collapse to one pane while keeping every remaining tab,
+      // session buffer and dirty state intact.
+      if (
+        listPaneIds(nextLayout.tree).length > 1 &&
+        countEligibleTabs(
+          nextLayout,
+          (tab) => sessionsRef.current[tab.docId] !== undefined,
+        ) < 2
+      ) {
+        const previousDocTab = previousActiveDoc
+          ? Object.values(nextLayout.tabs).find((tab) => tab.docId === previousActiveDoc)
+          : undefined;
+        nextLayout = collapseToSinglePane(nextLayout, previousDocTab?.id);
       }
       updateLayout(() => nextLayout);
       activeOrderRef.current = activeOrderRef.current.filter(
@@ -644,7 +710,9 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
   }, [nextTabId, recordActivation, syncSessions, updateLayout]);
 
   // Startup bootstrap: restore workspace, panels, layout/tabs and dirty drafts.
+  // Wait for settings so Tool Views preferences are applied before restoring.
   useEffect(() => {
+    if (!settingsLoaded) return;
     let cancelled = false;
 
     const restoredToLoaded = (doc: RestoredDocument_Serialize): LoadedDocument => ({
@@ -675,11 +743,23 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
         setWorkspace(boot.workspace);
         setSettingsError(boot.settingsError ?? null);
         setSettingsPath(boot.settingsPath ?? null);
+        const toolViewSettings = settingsRef.current.toolViews;
         setSidebarVisible(boot.session.sidebarVisible);
-        setTerminalVisible(boot.session.terminalVisible);
-        setSidebarWidth(boot.session.sidebarWidth);
+        setActiveTool(
+          toolViewSettings.rememberActiveTool
+            ? restoreActiveTool(boot.session)
+            : DEFAULT_TOOL_ID,
+        );
+        restoreToolStatesFromSession(
+          toolViewSettings.preserveState ? restoreToolStates(boot.session) : {},
+        );
+        setSidebarWidth(
+          toolViewSettings.preservePanelWidth
+            ? boot.session.sidebarWidth
+            : SIDE_PANEL_DEFAULT_WIDTH,
+        );
 
-        const restoredLayout = restoreLayoutState(boot.session);
+        let restoredLayout = restoreLayoutState(boot.session);
         const docsById = new Map(boot.session.documents.map((doc) => [doc.docId, doc]));
         const nextSessions: Record<string, DocumentSession> = {};
         const nextDraftIds: Record<string, string> = {};
@@ -737,6 +817,15 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
         }
         if (cancelled) return;
 
+        // A restored split with fewer than two live tabs is normalized to a
+        // single pane without closing any documents or losing dirty buffers.
+        if (
+          listPaneIds(restoredLayout.tree).length > 1 &&
+          countEligibleTabs(restoredLayout, (tab) => nextSessions[tab.docId] !== undefined) < 2
+        ) {
+          restoredLayout = collapseToSinglePane(restoredLayout);
+        }
+
         if (boot.session.tabs.length === 0) {
           try {
             await createInitialUntitled();
@@ -785,9 +874,10 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       }
       void journalRef.current?.dispose();
     };
-    // Mount-only startup restore; all mutable state is read through refs.
+    // Startup restore runs once after settings load; all mutable state is
+    // read through refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [settingsLoaded]);
 
   const openWorkspaceFile = useCallback(
     async (relPath: string): Promise<string | null> => {
@@ -1119,6 +1209,14 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       const paneId = current.activePaneId;
       const activeTab = activeTabOfPane(current, paneId);
       if (!activeTab) return;
+      if (
+        !canSplitLayoutModel(
+          current,
+          (tab) => sessionsRef.current[tab.docId] !== undefined,
+        )
+      ) {
+        return;
+      }
       const newPaneId = nextPaneId();
       const splitId = `split-${++splitCounterRef.current}`;
       let next = updateLayout((state) =>
@@ -1418,8 +1516,15 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     sessionReady,
     sidebarVisible,
     sidebarWidth,
-    terminalVisible,
+    activeTool,
+    toolStates,
   ]);
+
+  const canSplit = useMemo(
+    () =>
+      canSplitLayoutModel(layout, (tab) => sessions[tab.docId] !== undefined),
+    [layout, sessions],
+  );
 
   const activeTab = activeTabOfPane(layout, layout.activePaneId);
   const activeSession = activeTab ? sessions[activeTab.docId] ?? null : null;
@@ -1452,13 +1557,18 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       layout,
       documentStates,
       sidebarVisible,
-      terminalVisible,
+      activeTool,
       sidebarWidth,
       setSidebarVisible,
-      setTerminalVisible,
+      setActiveTool,
+      activateTool,
+      toggleTool,
       toggleSidebar,
-      toggleTerminal,
       setSidebarWidth,
+      toolStates,
+      setToolState,
+      sessionReady,
+      canSplit,
       workspace,
       settingsError,
       settingsPath,
@@ -1517,7 +1627,6 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       setSidebarVisible,
       setSidebarWidth,
       setTabLanguage,
-      setTerminalVisible,
       setText,
       setTextForDocument,
       settingsError,
@@ -1526,10 +1635,16 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       sidebarWidth,
       splitActive,
       setSplitRatio,
-      terminalVisible,
+      setActiveTool,
+      activateTool,
+      toggleTool,
+      activeTool,
+      toolStates,
+      setToolState,
+      sessionReady,
+      canSplit,
       text,
       toggleSidebar,
-      toggleTerminal,
       workspace,
     ],
   );

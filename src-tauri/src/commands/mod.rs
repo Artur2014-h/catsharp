@@ -1,5 +1,7 @@
+pub mod diff;
 pub mod editor;
 pub mod files;
+pub mod git;
 pub mod probe;
 pub mod search;
 pub mod session;

@@ -151,7 +151,18 @@ describe("TerminalPanel", () => {
       expect(mocks.resizeTerminal).toHaveBeenCalledWith("term-1", 100, 30),
     );
 
+    // Stopping a running terminal asks for confirmation by default.
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    const stopDialog = await screen.findByRole("dialog", { name: "Stop terminal?" });
+    expect(mocks.closeTerminal).not.toHaveBeenCalled();
+    fireEvent.click(within(stopDialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Stop terminal?" })).toBeNull();
+    expect(mocks.closeTerminal).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    const confirmDialog = await screen.findByRole("dialog", { name: "Stop terminal?" });
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(mocks.closeTerminal).toHaveBeenCalledWith("term-1"));
     expect(await screen.findByText("Terminal stopped.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "New terminal" })).toBeTruthy();
@@ -277,10 +288,78 @@ describe("TerminalPanel", () => {
     expect(await screen.findByText("Выполняется")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Остановить" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Остановить" }));
+    const stopDialog = await screen.findByRole("dialog", { name: "Остановить терминал?" });
+    fireEvent.click(within(stopDialog).getByRole("button", { name: "Остановить" }));
     await waitFor(() => expect(mocks.closeTerminal).toHaveBeenCalledWith("term-1"));
     expect(await screen.findByText("Терминал остановлен.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Новый терминал" })).toBeTruthy();
     const panel = screen.getByRole("region", { name: "Терминал" });
     expect(within(panel).getByRole("group", { name: "Сеанс терминала" })).toBeTruthy();
+  });
+
+  it("groups heading, shell/cwd/status and actions in an adaptive header", async () => {
+    const { unmount } = await openRunningPanel();
+    const panel = screen.getByRole("region", { name: "Terminal" });
+    const header = panel.querySelector(".terminal-panel__header") as HTMLElement;
+    expect(header).toBeTruthy();
+    expect(within(header).getByRole("heading", { name: "Terminal" })).toBeTruthy();
+    expect(header.querySelector(".terminal-panel__heading .terminal-panel__shell")).toBeTruthy();
+    expect(header.querySelector(".terminal-panel__controls .terminal-panel__cwd")).toBeTruthy();
+    expect(header.querySelector(".terminal-panel__controls .terminal-panel__status")).toBeTruthy();
+    const actions = header.querySelector(".terminal-panel__actions") as HTMLElement;
+    expect(within(actions).getByRole("button", { name: "Stop" })).toBeTruthy();
+    // Terminal body fills the remaining space below the adaptive controls.
+    expect(panel.querySelector(".terminal-panel__body .terminal-panel__screen")).toBeTruthy();
+    unmount();
+  });
+
+  it("respects terminal settings: shell/cwd visibility, auto resize and stop confirmation", async () => {
+    mocks.getSettings.mockResolvedValue({
+      ...DEFAULT_SETTINGS,
+      terminal: {
+        ...DEFAULT_SETTINGS.terminal,
+        autoResize: false,
+        showShell: false,
+        showCwd: false,
+        confirmStop: false,
+      },
+    });
+    // Let settings load before the hidden panel becomes visible, matching the
+    // app shell which mounts Tool Views after settings are ready.
+    const { rerenderVisible, unmount } = renderPanel(false);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    rerenderVisible(true);
+    await waitFor(() => expect(mocks.openTerminal).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Running")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("PowerShell")).toBeNull());
+    expect(screen.queryByText("C:\\work\\demo")).toBeNull();
+    expect(screen.queryByText("Working directory: C:\\work\\demo")).toBeNull();
+    expect(headerTitles()).toEqual([]);
+
+    const emulator = mocks.createXtermEmulator.mock.results[0]?.value as ReturnType<
+      typeof createFakeEmulator
+    >;
+    emulator.fit.mockReturnValue({ cols: 120, rows: 40 });
+    fireEvent(window, new Event("resize"));
+    expect(mocks.resizeTerminal).not.toHaveBeenCalled();
+    expect(emulator.fit).toHaveBeenCalledTimes(1);
+
+    // With confirmStop disabled the Stop action closes the PTY immediately.
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(mocks.closeTerminal).toHaveBeenCalledWith("term-1"));
+    expect(await screen.findByText("Terminal stopped.")).toBeTruthy();
+    unmount();
+
+    function headerTitles() {
+      const panel = screen.queryByRole("region", { name: "Terminal" });
+      if (!panel) return [];
+      return [
+        ...panel.querySelectorAll(".terminal-panel__cwd, .terminal-panel__shell"),
+      ].map((node) => node.getAttribute("title") ?? node.textContent);
+    }
   });
 });

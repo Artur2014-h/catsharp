@@ -113,6 +113,11 @@ export function pickFilesForCompare(): Promise<[GrantRef, GrantRef] | null> {
   return call(() => commands.documentsPickForCompare());
 }
 
+/** Native single-file picker used by independent Diff selectors (File A / File B). */
+export function pickSingleFileForCompare(): Promise<GrantRef | null> {
+  return call(() => commands.documentsPickSingleFile());
+}
+
 export function statGrant(grantId: string): Promise<FileStat> {
   return call(() => commands.grantStat(grantId));
 }

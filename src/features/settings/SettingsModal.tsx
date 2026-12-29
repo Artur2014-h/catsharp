@@ -75,6 +75,14 @@ export function SettingsModal({
         completion: { ...current.editor.completion, ...patch },
       },
     }));
+  const patchTerminal = (patch: Partial<Settings["terminal"]>) =>
+    setDraft((current) => ({ ...current, terminal: { ...current.terminal, ...patch } }));
+  const patchGit = (patch: Partial<Settings["git"]>) =>
+    setDraft((current) => ({ ...current, git: { ...current.git, ...patch } }));
+  const patchToolViews = (patch: Partial<Settings["toolViews"]>) =>
+    setDraft((current) => ({ ...current, toolViews: { ...current.toolViews, ...patch } }));
+  const patchDiff = (patch: Partial<Settings["diff"]>) =>
+    setDraft((current) => ({ ...current, diff: { ...current.diff, ...patch } }));
 
   const selectSection = (next: SectionId, focus = false) => {
     setSection(next);
@@ -256,6 +264,7 @@ export function SettingsModal({
           ) : null}
 
           {section === "editor" ? (
+            <>
             <fieldset className="settings-group">
               <legend>{t("settings.section.editor")}</legend>
               <label className="settings-field">
@@ -364,9 +373,74 @@ export function SettingsModal({
                 />
               </label>
             </fieldset>
+            <fieldset className="settings-group">
+              <legend>{t("settings.section.diff")}</legend>
+              <label className="settings-field">
+                <span>{t("settings.diffDefaultMode")}</span>
+                <select
+                  value={draft.diff.defaultViewMode}
+                  onChange={(event) =>
+                    patchDiff({
+                      defaultViewMode: event.target.value as Settings["diff"]["defaultViewMode"],
+                    })
+                  }
+                >
+                  <option value="split">{t("diff.mode.split")}</option>
+                  <option value="unified">{t("diff.mode.unified")}</option>
+                </select>
+                <small className="settings-field__hint">{t("settings.diffDefaultMode.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.diff.ignoreWhitespace}
+                  onChange={(event) => patchDiff({ ignoreWhitespace: event.target.checked })}
+                />
+                <span>{t("settings.diffIgnoreWhitespace")}</span>
+                <small className="settings-field__hint">{t("settings.diffIgnoreWhitespace.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.diff.syncScroll}
+                  onChange={(event) => patchDiff({ syncScroll: event.target.checked })}
+                />
+                <span>{t("settings.diffSyncScroll")}</span>
+                <small className="settings-field__hint">{t("settings.diffSyncScroll.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.diff.showLineNumbers}
+                  onChange={(event) => patchDiff({ showLineNumbers: event.target.checked })}
+                />
+                <span>{t("settings.diffShowLineNumbers")}</span>
+                <small className="settings-field__hint">{t("settings.diffShowLineNumbers.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.diff.showIntraline}
+                  onChange={(event) => patchDiff({ showIntraline: event.target.checked })}
+                />
+                <span>{t("settings.diffShowIntraline")}</span>
+                <small className="settings-field__hint">{t("settings.diffShowIntraline.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.diff.autoRefresh}
+                  onChange={(event) => patchDiff({ autoRefresh: event.target.checked })}
+                />
+                <span>{t("settings.diffAutoRefresh")}</span>
+                <small className="settings-field__hint">{t("settings.diffAutoRefresh.desc")}</small>
+              </label>
+            </fieldset>
+            </>
           ) : null}
 
           {section === "session" ? (
+            <>
             <fieldset className="settings-group">
               <legend>{t("settings.section.session")}</legend>
               <label className="settings-field settings-field--checkbox">
@@ -397,6 +471,47 @@ export function SettingsModal({
                 />
               </label>
             </fieldset>
+            <fieldset className="settings-group">
+              <legend>{t("settings.section.toolViews")}</legend>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.toolViews.rememberActiveTool}
+                  onChange={(event) =>
+                    patchToolViews({ rememberActiveTool: event.target.checked })
+                  }
+                />
+                <span>{t("settings.toolViews.rememberActiveTool")}</span>
+                <small className="settings-field__hint">
+                  {t("settings.toolViews.rememberActiveTool.desc")}
+                </small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.toolViews.preserveState}
+                  onChange={(event) => patchToolViews({ preserveState: event.target.checked })}
+                />
+                <span>{t("settings.toolViews.preserveState")}</span>
+                <small className="settings-field__hint">
+                  {t("settings.toolViews.preserveState.desc")}
+                </small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.toolViews.preservePanelWidth}
+                  onChange={(event) =>
+                    patchToolViews({ preservePanelWidth: event.target.checked })
+                  }
+                />
+                <span>{t("settings.toolViews.preservePanelWidth")}</span>
+                <small className="settings-field__hint">
+                  {t("settings.toolViews.preservePanelWidth.desc")}
+                </small>
+              </label>
+            </fieldset>
+            </>
           ) : null}
 
           {section === "terminal" ? (
@@ -426,16 +541,46 @@ export function SettingsModal({
                   type="text"
                   value={draft.terminal.workingDirectory ?? ""}
                   placeholder={t("settings.placeholder.optional")}
-                  onChange={(event) =>
-                    setDraft((current) => ({
-                      ...current,
-                      terminal: {
-                        ...current.terminal,
-                        workingDirectory: event.target.value === "" ? null : event.target.value,
-                      },
-                    }))
-                  }
+                  onChange={(event) => patchTerminal({
+                    workingDirectory: event.target.value === "" ? null : event.target.value,
+                  })}
                 />
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.terminal.autoResize}
+                  onChange={(event) => patchTerminal({ autoResize: event.target.checked })}
+                />
+                <span>{t("settings.terminalAutoResize")}</span>
+                <small className="settings-field__hint">{t("settings.terminalAutoResize.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.terminal.showShell}
+                  onChange={(event) => patchTerminal({ showShell: event.target.checked })}
+                />
+                <span>{t("settings.terminalShowShell")}</span>
+                <small className="settings-field__hint">{t("settings.terminalShowShell.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.terminal.showCwd}
+                  onChange={(event) => patchTerminal({ showCwd: event.target.checked })}
+                />
+                <span>{t("settings.terminalShowCwd")}</span>
+                <small className="settings-field__hint">{t("settings.terminalShowCwd.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.terminal.confirmStop}
+                  onChange={(event) => patchTerminal({ confirmStop: event.target.checked })}
+                />
+                <span>{t("settings.terminalConfirmStop")}</span>
+                <small className="settings-field__hint">{t("settings.terminalConfirmStop.desc")}</small>
               </label>
             </fieldset>
           ) : null}
@@ -450,15 +595,80 @@ export function SettingsModal({
                   value={draft.git.executablePath ?? ""}
                   placeholder={t("settings.placeholder.optional")}
                   onChange={(event) =>
-                    setDraft((current) => ({
-                      ...current,
-                      git: {
-                        ...current.git,
-                        executablePath: event.target.value === "" ? null : event.target.value,
-                      },
-                    }))
+                    patchGit({
+                      executablePath: event.target.value === "" ? null : event.target.value,
+                    })
                   }
                 />
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.git.autoRefresh}
+                  onChange={(event) => patchGit({ autoRefresh: event.target.checked })}
+                />
+                <span>{t("settings.gitAutoRefresh")}</span>
+                <small className="settings-field__hint">{t("settings.gitAutoRefresh.desc")}</small>
+              </label>
+              <label className="settings-field">
+                <span>{t("settings.gitRefreshInterval")}</span>
+                <input
+                  type="number"
+                  min={3}
+                  max={3600}
+                  value={draft.git.refreshIntervalSeconds}
+                  onChange={(event) =>
+                    patchGit({
+                      refreshIntervalSeconds: clampInteger(
+                        event.target.value,
+                        draft.git.refreshIntervalSeconds,
+                        3,
+                        3600,
+                      ),
+                    })
+                  }
+                />
+                <small className="settings-field__hint">{t("settings.gitRefreshInterval.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.git.showUntracked}
+                  onChange={(event) => patchGit({ showUntracked: event.target.checked })}
+                />
+                <span>{t("settings.gitShowUntracked")}</span>
+                <small className="settings-field__hint">{t("settings.gitShowUntracked.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.git.showBranchDetails}
+                  onChange={(event) => patchGit({ showBranchDetails: event.target.checked })}
+                />
+                <span>{t("settings.gitShowBranchDetails")}</span>
+                <small className="settings-field__hint">{t("settings.gitShowBranchDetails.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.git.confirmDestructive}
+                  onChange={(event) => patchGit({ confirmDestructive: event.target.checked })}
+                />
+                <span>{t("settings.gitConfirmDestructive")}</span>
+                <small className="settings-field__hint">{t("settings.gitConfirmDestructive.desc")}</small>
+              </label>
+              <label className="settings-field settings-field--checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.git.autoRefreshAfterOperations}
+                  onChange={(event) =>
+                    patchGit({ autoRefreshAfterOperations: event.target.checked })
+                  }
+                />
+                <span>{t("settings.gitAutoRefreshAfterOperations")}</span>
+                <small className="settings-field__hint">
+                  {t("settings.gitAutoRefreshAfterOperations.desc")}
+                </small>
               </label>
             </fieldset>
           ) : null}

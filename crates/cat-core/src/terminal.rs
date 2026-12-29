@@ -692,6 +692,7 @@ mod tests {
         TerminalSettings {
             shell: TerminalShell::Cmd,
             working_directory: Some(dir.to_string_lossy().into_owned()),
+            ..TerminalSettings::default()
         }
     }
 

@@ -1,7 +1,7 @@
 import {
   useCallback,
+  useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -21,6 +21,27 @@ import {
 } from "../../services/search";
 import { toAppError } from "../../services/errors";
 import { parseExtensionFilter, splitHighlightedLine } from "./searchHighlight";
+
+/** Persisted Project Search view state (query and options; results live while mounted). */
+export type SearchViewState = {
+  query: string;
+  regex: boolean;
+  caseSensitive: boolean;
+  extensions: string;
+};
+
+export type ProjectSearchPanelProps = {
+  /** True while the Search tool view is visible (used to focus the query input). */
+  active: boolean;
+  workspace: WorkspaceInfo | null;
+  onOpenResult: (match: SearchMatch) => Promise<void> | void;
+  initialViewState?: SearchViewState | null;
+  onViewStateChange?: (state: SearchViewState) => void;
+  /** Focus the query field when the tool becomes active in Tool Views. */
+  focusOnActive?: boolean;
+  /** Lets the modal wrapper request cancellation before closing. */
+  cancelRef?: { current: (() => void) | null };
+};
 
 export type ProjectSearchModalProps = {
   open: boolean;
@@ -46,20 +67,26 @@ type ActiveRun = {
   cancelRequested: boolean;
 };
 
-export function ProjectSearchModal({
-  open,
+export function ProjectSearchPanel({
+  active,
   workspace,
-  onClose,
   onOpenResult,
-}: ProjectSearchModalProps) {
+  initialViewState,
+  onViewStateChange,
+  focusOnActive = false,
+  cancelRef,
+}: ProjectSearchPanelProps) {
   const { t, formatError } = useI18n();
   const queryId = useId();
   const extensionsId = useId();
+  const queryInputRef = useRef<HTMLInputElement>(null);
+  const onViewStateChangeRef = useRef(onViewStateChange);
+  onViewStateChangeRef.current = onViewStateChange;
 
-  const [query, setQuery] = useState("");
-  const [regex, setRegex] = useState(false);
-  const [caseSensitive, setCaseSensitive] = useState(false);
-  const [extensions, setExtensions] = useState("");
+  const [query, setQuery] = useState(initialViewState?.query ?? "");
+  const [regex, setRegex] = useState(initialViewState?.regex ?? false);
+  const [caseSensitive, setCaseSensitive] = useState(initialViewState?.caseSensitive ?? false);
+  const [extensions, setExtensions] = useState(initialViewState?.extensions ?? "");
   const [status, setStatus] = useState<SearchStatus>("idle");
   const [matches, setMatches] = useState<SearchMatch[]>([]);
   const [summary, setSummary] = useState<SearchSummary | null>(null);
@@ -79,19 +106,32 @@ export function ProjectSearchModal({
     }
   }, []);
 
-  // Reset the previous result view when the dialog opens and cancel any
-  // background search when it closes or unmounts.
-  useLayoutEffect(() => {
-    if (!open) return;
-    setMatches([]);
-    setSummary(null);
-    setErrorMessage(null);
-    setStatus("idle");
-    setOpening(false);
-    return () => {
+  // Cancel any background search when the panel unmounts (tool/app closed,
+  // or the modal was dismissed). Switching tool tabs keeps the panel mounted
+  // so results and a running search survive.
+  useEffect(
+    () => () => {
       cancelRun(activeRunRef.current, true);
+    },
+    [cancelRun],
+  );
+
+  useEffect(() => {
+    if (!cancelRef) return;
+    cancelRef.current = () => cancelRun(activeRunRef.current, true);
+    return () => {
+      cancelRef.current = null;
     };
-  }, [open, cancelRun]);
+  }, [cancelRef, cancelRun]);
+
+  useEffect(() => {
+    if (!focusOnActive || !active) return;
+    queryInputRef.current?.focus();
+  }, [active, focusOnActive]);
+
+  useEffect(() => {
+    onViewStateChangeRef.current?.({ query, regex, caseSensitive, extensions });
+  }, [caseSensitive, extensions, query, regex]);
 
   const runSearch = useCallback(async () => {
     if (!workspace || query.length === 0) return;
@@ -182,11 +222,6 @@ export function ProjectSearchModal({
     }
   }, [formatError]);
 
-  const handleClose = useCallback(() => {
-    cancelRun(activeRunRef.current, true);
-    onClose();
-  }, [cancelRun, onClose]);
-
   const handleQueryKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
@@ -222,147 +257,172 @@ export function ProjectSearchModal({
   const canSearch = workspace !== null && query.length > 0 && !running && !opening;
 
   return (
+    <div className="project-search project-search--tool">
+      {!workspace ? <p className="project-search__note">{t("projectSearch.noWorkspace")}</p> : null}
+      <label className="project-search__label" htmlFor={queryId}>
+        {t("projectSearch.query")}
+      </label>
+      <input
+        ref={queryInputRef}
+        id={queryId}
+        className="project-search__input"
+        data-autofocus
+        type="text"
+        value={query}
+        placeholder={t("projectSearch.queryPlaceholder")}
+        spellCheck={false}
+        disabled={!workspace}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={handleQueryKeyDown}
+      />
+      <label className="project-search__label" htmlFor={extensionsId}>
+        {t("projectSearch.extensions")}
+      </label>
+      <input
+        id={extensionsId}
+        className="project-search__input"
+        type="text"
+        value={extensions}
+        placeholder={t("projectSearch.extensionsPlaceholder")}
+        spellCheck={false}
+        disabled={!workspace}
+        onChange={(event) => setExtensions(event.target.value)}
+      />
+      <div className="project-search__options">
+        <label className="project-search__option">
+          <input
+            type="checkbox"
+            checked={regex}
+            disabled={!workspace}
+            onChange={(event) => setRegex(event.target.checked)}
+          />
+          {t("projectSearch.regexp")}
+        </label>
+        <label className="project-search__option">
+          <input
+            type="checkbox"
+            checked={caseSensitive}
+            disabled={!workspace}
+            onChange={(event) => setCaseSensitive(event.target.checked)}
+          />
+          {t("projectSearch.caseSensitive")}
+        </label>
+      </div>
+      <div className="project-search__actions">
+        {running ? (
+          <button
+            type="button"
+            className="button button--compact"
+            onClick={() => void cancelSearch()}
+          >
+            {t("projectSearch.cancel")}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="button button--compact button--primary"
+          disabled={!canSearch}
+          onClick={() => void runSearch()}
+        >
+          {t("projectSearch.search")}
+        </button>
+      </div>
+      {statusMessage ? (
+        <p className="project-search__status" role="status">
+          {statusMessage}
+        </p>
+      ) : null}
+      {errorMessage ? (
+        <p className="project-search__error" role="alert">
+          {errorMessage}
+        </p>
+      ) : null}
+      {summary?.truncated ? (
+        <p className="project-search__warning" role="status">
+          {t("projectSearch.truncated", { count: summary.totalMatches })}
+        </p>
+      ) : null}
+      {summary && summary.skippedFiles > 0 ? (
+        <p className="project-search__warning" role="status">
+          {t("projectSearch.skippedDetails", { count: summary.skippedFiles })}
+        </p>
+      ) : null}
+      <div className="project-search__results-wrap">
+        {status === "completed" && matches.length === 0 ? (
+          <p className="project-search__empty">{t("projectSearch.noMatches")}</p>
+        ) : null}
+        {matches.length > 0 ? (
+          <ul className="project-search__results" aria-label={t("projectSearch.results")}>
+            {matches.map((match, index) => (
+              <li key={`${match.relativePath}:${match.lineNumber}:${index}`}>
+                <button
+                  type="button"
+                  className="project-search__result"
+                  disabled={opening}
+                  aria-label={t("projectSearch.openResult", {
+                    path: match.relativePath,
+                    line: match.lineNumber,
+                  })}
+                  onClick={() => void openResult(match)}
+                >
+                  <span className="project-search__path">
+                    {match.relativePath}:{match.lineNumber}
+                  </span>
+                  <span className="project-search__line">
+                    {splitHighlightedLine(match.lineText, match.matchRanges).map(
+                      (segment, segmentIndex) =>
+                        segment.highlighted ? (
+                          <mark
+                            key={segmentIndex}
+                            className="project-search__highlight"
+                          >
+                            {segment.text}
+                          </mark>
+                        ) : (
+                          <span key={segmentIndex}>{segment.text}</span>
+                        ),
+                    )}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Legacy modal presentation of project search (kept for focused workflows and
+ * compatibility). The primary surface is the Search tool view in Tool Views.
+ */
+export function ProjectSearchModal({
+  open,
+  workspace,
+  onClose,
+  onOpenResult,
+}: ProjectSearchModalProps) {
+  const { t } = useI18n();
+  const cancelRef = useRef<(() => void) | null>(null);
+  const handleClose = useCallback(() => {
+    cancelRef.current?.();
+    onClose();
+  }, [onClose]);
+  return (
     <Modal
       open={open}
       title={t("projectSearch.title")}
       closeLabel={t("common.close")}
       onClose={handleClose}
       panelClassName="project-search-modal"
-      actions={
-        <>
-          {running ? (
-            <button
-              type="button"
-              className="button button--compact"
-              onClick={() => void cancelSearch()}
-            >
-              {t("projectSearch.cancel")}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="button button--compact button--primary"
-            disabled={!canSearch}
-            onClick={() => void runSearch()}
-          >
-            {t("projectSearch.search")}
-          </button>
-        </>
-      }
     >
-      <div className="project-search">
-        {!workspace ? <p className="project-search__note">{t("projectSearch.noWorkspace")}</p> : null}
-        <label className="project-search__label" htmlFor={queryId}>
-          {t("projectSearch.query")}
-        </label>
-        <input
-          id={queryId}
-          className="project-search__input"
-          data-autofocus
-          type="text"
-          value={query}
-          placeholder={t("projectSearch.queryPlaceholder")}
-          spellCheck={false}
-          disabled={!workspace}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={handleQueryKeyDown}
-        />
-        <label className="project-search__label" htmlFor={extensionsId}>
-          {t("projectSearch.extensions")}
-        </label>
-        <input
-          id={extensionsId}
-          className="project-search__input"
-          type="text"
-          value={extensions}
-          placeholder={t("projectSearch.extensionsPlaceholder")}
-          spellCheck={false}
-          disabled={!workspace}
-          onChange={(event) => setExtensions(event.target.value)}
-        />
-        <div className="project-search__options">
-          <label className="project-search__option">
-            <input
-              type="checkbox"
-              checked={regex}
-              disabled={!workspace}
-              onChange={(event) => setRegex(event.target.checked)}
-            />
-            {t("projectSearch.regexp")}
-          </label>
-          <label className="project-search__option">
-            <input
-              type="checkbox"
-              checked={caseSensitive}
-              disabled={!workspace}
-              onChange={(event) => setCaseSensitive(event.target.checked)}
-            />
-            {t("projectSearch.caseSensitive")}
-          </label>
-        </div>
-        {statusMessage ? (
-          <p className="project-search__status" role="status">
-            {statusMessage}
-          </p>
-        ) : null}
-        {errorMessage ? (
-          <p className="project-search__error" role="alert">
-            {errorMessage}
-          </p>
-        ) : null}
-        {summary?.truncated ? (
-          <p className="project-search__warning" role="status">
-            {t("projectSearch.truncated", { count: summary.totalMatches })}
-          </p>
-        ) : null}
-        {summary && summary.skippedFiles > 0 ? (
-          <p className="project-search__warning" role="status">
-            {t("projectSearch.skippedDetails", { count: summary.skippedFiles })}
-          </p>
-        ) : null}
-        <div className="project-search__results-wrap">
-          {status === "completed" && matches.length === 0 ? (
-            <p className="project-search__empty">{t("projectSearch.noMatches")}</p>
-          ) : null}
-          {matches.length > 0 ? (
-            <ul className="project-search__results" aria-label={t("projectSearch.results")}>
-              {matches.map((match, index) => (
-                <li key={`${match.relativePath}:${match.lineNumber}:${index}`}>
-                  <button
-                    type="button"
-                    className="project-search__result"
-                    disabled={opening}
-                    aria-label={t("projectSearch.openResult", {
-                      path: match.relativePath,
-                      line: match.lineNumber,
-                    })}
-                    onClick={() => void openResult(match)}
-                  >
-                    <span className="project-search__path">
-                      {match.relativePath}:{match.lineNumber}
-                    </span>
-                    <span className="project-search__line">
-                      {splitHighlightedLine(match.lineText, match.matchRanges).map(
-                        (segment, segmentIndex) =>
-                          segment.highlighted ? (
-                            <mark
-                              key={segmentIndex}
-                              className="project-search__highlight"
-                            >
-                              {segment.text}
-                            </mark>
-                          ) : (
-                            <span key={segmentIndex}>{segment.text}</span>
-                          ),
-                      )}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      </div>
+      <ProjectSearchPanel
+        active={open}
+        workspace={workspace}
+        onOpenResult={onOpenResult}
+        cancelRef={cancelRef}
+      />
     </Modal>
   );
 }

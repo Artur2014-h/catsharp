@@ -721,6 +721,35 @@ impl FileService {
         Ok(loaded)
     }
 
+    /// Reads the current on-disk text of a registered document without
+    /// changing its baseline metadata. Used by the Diff tool ("current buffer
+    /// vs disk"); untitled documents have an empty disk representation.
+    pub fn read_document_disk_text(&self, doc_id: &str) -> Result<String, AppError> {
+        self.read_document_disk_blob(doc_id).map(|blob| blob.text)
+    }
+
+    /// Same as [`Self::read_document_disk_text`] with the document's display
+    /// path as the diff side label.
+    pub fn read_document_disk_blob(&self, doc_id: &str) -> Result<TextBlob, AppError> {
+        let inner = self.lock()?;
+        let entry = inner.documents.get(doc_id).ok_or_else(document_not_found)?;
+        let text = match &entry.location {
+            Location::Workspace { rel } => {
+                let ws = inner
+                    .workspace
+                    .as_ref()
+                    .ok_or_else(|| AppError::user(ErrorCode::NoWorkspace))?;
+                winfs::read_text(&ws.root, rel)?.text
+            }
+            Location::External { parent, leaf } => winfs::read_text_at(parent, leaf)?.text,
+            Location::Untitled => String::new(),
+        };
+        Ok(TextBlob {
+            label: entry.display_path.clone(),
+            text,
+        })
+    }
+
     pub fn load_document(&self, doc_id: &str) -> Result<LoadedDocument, AppError> {
         let mut inner = self.lock()?;
         let Inner {

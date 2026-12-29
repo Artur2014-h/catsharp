@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-git-compare-commits"
+description = "Enables the git_compare_commits command without any pre-configured scope."
+commands.allow = ["git_compare_commits"]
+
+[[permission]]
+identifier = "deny-git-compare-commits"
+description = "Denies the git_compare_commits command without any pre-configured scope."
+commands.deny = ["git_compare_commits"]

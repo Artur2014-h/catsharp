@@ -5,7 +5,10 @@ import {
   activatePane,
   activateTab,
   activeTabOfPane,
+  canSplitLayout,
   clampSplitRatio,
+  collapseToSinglePane,
+  countEligibleTabs,
   createInitialLayout,
   findPaneIdForTab,
   findTabIdForDocument,
@@ -176,5 +179,43 @@ describe("editor layout model", () => {
     expect(high.tree.type === "split" ? high.tree.ratio : -1).toBe(0.95);
     expect(clampSplitRatio(Number.NaN)).toBe(0.5);
     expect(clampSplitRatio(Number.POSITIVE_INFINITY)).toBe(0.5);
+  });
+
+  it("requires two eligible tabs for splitting and collapses panes while keeping every tab", () => {
+    let state = createInitialLayout("pane-1");
+    state = insertTab(state, "pane-1", tab("t1", "doc-live-1"));
+    state = insertTab(state, "pane-1", tab("t2", "doc-empty"));
+    const isLive = (entry: EditorTab) => entry.docId === "doc-live-1";
+    expect(countEligibleTabs(state, isLive)).toBe(1);
+    expect(canSplitLayout(state, isLive)).toBe(false);
+
+    state = insertTab(state, "pane-1", tab("t3", "doc-live-2"));
+    const isLive2 = (entry: EditorTab) =>
+      entry.docId === "doc-live-1" || entry.docId === "doc-live-2";
+    expect(countEligibleTabs(state, isLive2)).toBe(2);
+    expect(canSplitLayout(state, isLive2)).toBe(true);
+    // No split yet: collapsing is a no-op.
+    expect(collapseToSinglePane(state, "t1")).toBe(state);
+
+    state = splitPane(state, "pane-1", "row", "pane-2", "split-1");
+    state = moveTab(state, "t3", "pane-2");
+    state = splitPane(state, "pane-2", "column", "pane-3", "split-2");
+    state = moveTab(state, "t3", "pane-3");
+    state = activateTab(state, "pane-3", "t3");
+    expect(listPaneIds(state.tree)).toEqual(["pane-1", "pane-2", "pane-3"]);
+
+    const collapsed = collapseToSinglePane(state, "t3");
+    expect(listPaneIds(collapsed.tree)).toHaveLength(1);
+    expect(Object.keys(collapsed.panes)).toHaveLength(1);
+    expect(Object.keys(collapsed.tabs).sort()).toEqual(["t1", "t2", "t3"]);
+    const pane = collapsed.panes[collapsed.activePaneId];
+    expect(pane?.tabIds).toEqual(["t1", "t2", "t3"]);
+    expect(pane?.activeTabId).toBe("t3");
+    expect(activeTabOfPane(collapsed, collapsed.activePaneId)?.docId).toBe("doc-live-2");
+    expect(collapsed.activePaneId).toBe("pane-3");
+
+    // Without a preferred tab the active pane's tab is preserved.
+    const defaultCollapsed = collapseToSinglePane(state);
+    expect(defaultCollapsed.panes[defaultCollapsed.activePaneId]?.activeTabId).toBe("t3");
   });
 });

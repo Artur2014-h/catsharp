@@ -61,24 +61,26 @@
   background: var(--color-bg-active);
 }
 
-/* Workbench grid: resizable left side panel + own resize column + editor.
-   The resizer occupies its own grid column and never overlays the editor. */
+/* Workbench grid: vertical tool rail + resizable tool panel + own resize
+   column + editor. The resizer occupies its own grid column and never
+   overlays the editor. Hiding the panel keeps the rail and the mounted tool
+   components (so the terminal PTY and tool state survive). */
 .workbench {
   display: grid;
-  grid-template-columns: auto var(--side-panel-resizer-width, 5px) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: var(--tool-rail-width, 38px) auto var(--side-panel-resizer-width, 5px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
 }
 
 .workbench--sidebar-hidden {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: var(--tool-rail-width, 38px) minmax(0, 1fr);
 }
 
 .side-panel {
   display: flex;
   flex-direction: column;
-  grid-column: 1;
+  grid-column: 2;
   grid-row: 1;
   min-width: 0;
   min-height: 0;
@@ -88,7 +90,7 @@
 
 .side-panel__resizer {
   position: relative;
-  grid-column: 2;
+  grid-column: 3;
   grid-row: 1;
   width: var(--side-panel-resizer-width, 5px);
   min-height: 0;
@@ -133,14 +135,19 @@ body.side-panel-resizing * {
   user-select: none !important;
 }
 
+.workbench--sidebar-hidden > .side-panel,
+.workbench--sidebar-hidden > .side-panel__resizer {
+  display: none;
+}
+
 .workbench--sidebar-hidden .editor-area {
-  grid-column: 1;
+  grid-column: 2;
 }
 
 .editor-area {
   display: flex;
   flex-direction: column;
-  grid-column: 3;
+  grid-column: 4;
   grid-row: 1;
   min-width: 0;
   min-height: 0;
@@ -705,8 +712,33 @@ body.split-pane-resizing--column * {
 }
 
 .terminal-panel__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.terminal-panel__heading {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  max-width: 100%;
+}
+
+.terminal-panel__controls {
+  display: flex;
+  flex: 1 1 160px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .terminal-panel__shell {
@@ -720,8 +752,9 @@ body.split-pane-resizing--column * {
 }
 
 .terminal-panel__cwd {
-  flex: 1;
+  flex: 1 1 90px;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
@@ -734,7 +767,7 @@ body.split-pane-resizing--column * {
 }
 
 .terminal-panel__status {
-  flex-shrink: 0;
+  flex: 0 0 auto;
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
   white-space: nowrap;
@@ -747,6 +780,15 @@ body.split-pane-resizing--column * {
 .terminal-panel__status--exited,
 .terminal-panel__status--closed {
   color: var(--color-text-muted);
+}
+
+.terminal-panel__actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
 }
 
 .terminal-panel__action {

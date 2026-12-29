@@ -44,6 +44,64 @@ pub enum TerminalShell {
     Cmd,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DiffViewMode {
+    #[default]
+    Split,
+    Unified,
+}
+
+fn default_git_refresh_interval() -> u32 {
+    10
+}
+
+/// Backward-compatible defaults for v1 files written before the Stage 8–9+
+/// settings additions. New sections/fields are filled before the strict serde
+/// parse so the settings DTO stays non-optional on both Rust and TS sides.
+fn fill_v1_defaults(object: &mut serde_json::Map<String, Value>) {
+    let defaults = serde_json::to_value(Settings::default()).expect("settings defaults serialize");
+    for section in ["toolViews", "diff"] {
+        if !object.contains_key(section) {
+            if let Some(value) = defaults.get(section) {
+                object.insert(section.to_owned(), value.clone());
+            }
+        }
+    }
+    let sections: [(&str, &[&str]); 2] = [
+        (
+            "terminal",
+            &["autoResize", "showShell", "showCwd", "confirmStop"],
+        ),
+        (
+            "git",
+            &[
+                "autoRefresh",
+                "refreshIntervalSeconds",
+                "showUntracked",
+                "showBranchDetails",
+                "confirmDestructive",
+                "autoRefreshAfterOperations",
+            ],
+        ),
+    ];
+    for (section, fields) in sections {
+        let Some(Value::Object(entry)) = object.get_mut(section) else {
+            continue;
+        };
+        let Some(Value::Object(default_entry)) = defaults.get(section) else {
+            continue;
+        };
+        for field in fields {
+            if !entry.contains_key(*field) {
+                if let Some(value) = default_entry.get(*field) {
+                    entry.insert((*field).to_owned(), value.clone());
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InterfaceSettings {
@@ -136,6 +194,10 @@ pub struct TabsSettings {
 pub struct TerminalSettings {
     pub shell: TerminalShell,
     pub working_directory: Option<String>,
+    pub auto_resize: bool,
+    pub show_shell: bool,
+    pub show_cwd: bool,
+    pub confirm_stop: bool,
 }
 
 impl Default for TerminalSettings {
@@ -143,14 +205,80 @@ impl Default for TerminalSettings {
         Self {
             shell: TerminalShell::Powershell,
             working_directory: None,
+            auto_resize: true,
+            show_shell: true,
+            show_cwd: true,
+            confirm_stop: true,
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GitSettings {
     pub executable_path: Option<String>,
+    pub auto_refresh: bool,
+    pub refresh_interval_seconds: u32,
+    pub show_untracked: bool,
+    pub show_branch_details: bool,
+    pub confirm_destructive: bool,
+    pub auto_refresh_after_operations: bool,
+}
+
+impl Default for GitSettings {
+    fn default() -> Self {
+        Self {
+            executable_path: None,
+            auto_refresh: true,
+            refresh_interval_seconds: default_git_refresh_interval(),
+            show_untracked: true,
+            show_branch_details: true,
+            confirm_destructive: true,
+            auto_refresh_after_operations: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ToolViewsSettings {
+    pub remember_active_tool: bool,
+    pub preserve_state: bool,
+    pub preserve_panel_width: bool,
+}
+
+impl Default for ToolViewsSettings {
+    fn default() -> Self {
+        Self {
+            remember_active_tool: true,
+            preserve_state: true,
+            preserve_panel_width: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DiffSettings {
+    pub default_view_mode: DiffViewMode,
+    pub ignore_whitespace: bool,
+    pub sync_scroll: bool,
+    pub show_line_numbers: bool,
+    pub show_intraline: bool,
+    pub auto_refresh: bool,
+}
+
+impl Default for DiffSettings {
+    fn default() -> Self {
+        Self {
+            default_view_mode: DiffViewMode::Split,
+            ignore_whitespace: false,
+            sync_scroll: true,
+            show_line_numbers: true,
+            show_intraline: true,
+            auto_refresh: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -162,6 +290,8 @@ pub struct Settings {
     pub tabs: TabsSettings,
     pub terminal: TerminalSettings,
     pub git: GitSettings,
+    pub tool_views: ToolViewsSettings,
+    pub diff: DiffSettings,
     pub keybindings: BTreeMap<String, String>,
 }
 
@@ -174,6 +304,8 @@ impl Default for Settings {
             tabs: TabsSettings::default(),
             terminal: TerminalSettings::default(),
             git: GitSettings::default(),
+            tool_views: ToolViewsSettings::default(),
+            diff: DiffSettings::default(),
             keybindings: BTreeMap::new(),
         }
     }
@@ -232,6 +364,12 @@ impl Settings {
             return Err(invalid(
                 "git.executablePath",
                 "must be a non-empty path up to 1024 characters",
+            ));
+        }
+        if !(3..=3600).contains(&self.git.refresh_interval_seconds) {
+            return Err(invalid(
+                "git.refreshIntervalSeconds",
+                "must be between 3 and 3600",
             ));
         }
         for (command, chord) in &self.keybindings {
@@ -302,6 +440,7 @@ pub fn parse_settings_json(raw: &str) -> Result<Settings, AppError> {
             object.insert("schemaVersion".into(), json!(SETTINGS_SCHEMA_VERSION));
         }
     }
+    fill_v1_defaults(&mut object);
     let settings: Settings = serde_json::from_value(Value::Object(object)).map_err(|error| {
         tracing::warn!(%error, "settings JSON does not match the schema");
         AppError::user(ErrorCode::SettingsInvalid).with_param("reason", "invalid JSON schema")
@@ -541,7 +680,56 @@ mod tests {
         assert_eq!(settings.editor.tab_size, 4);
         assert!(!settings.editor.autosave.enabled);
         assert_eq!(settings.editor.autosave.interval_seconds, 30);
+        assert!(settings.terminal.auto_resize);
+        assert!(settings.terminal.show_shell);
+        assert!(settings.terminal.show_cwd);
+        assert!(settings.terminal.confirm_stop);
+        assert!(settings.git.auto_refresh);
+        assert_eq!(settings.git.refresh_interval_seconds, 10);
+        assert!(settings.git.show_untracked);
+        assert!(settings.git.show_branch_details);
+        assert!(settings.git.confirm_destructive);
+        assert!(settings.git.auto_refresh_after_operations);
+        assert!(settings.tool_views.remember_active_tool);
+        assert!(settings.tool_views.preserve_state);
+        assert!(settings.tool_views.preserve_panel_width);
+        assert_eq!(settings.diff.default_view_mode, DiffViewMode::Split);
+        assert!(!settings.diff.ignore_whitespace);
+        assert!(settings.diff.sync_scroll);
+        assert!(settings.diff.show_line_numbers);
+        assert!(settings.diff.show_intraline);
+        assert!(settings.diff.auto_refresh);
         assert!(settings.validate().is_ok());
+    }
+
+    #[test]
+    fn older_v1_settings_without_new_sections_load_with_defaults() {
+        let mut value = serde_json::to_value(Settings::default()).expect("serialize defaults");
+        let root = value.as_object_mut().expect("root object");
+        root.remove("toolViews");
+        root.remove("diff");
+        for field in ["autoResize", "showShell", "showCwd", "confirmStop"] {
+            root["terminal"].as_object_mut().unwrap().remove(field);
+        }
+        for field in [
+            "autoRefresh",
+            "refreshIntervalSeconds",
+            "showUntracked",
+            "showBranchDetails",
+            "confirmDestructive",
+            "autoRefreshAfterOperations",
+        ] {
+            root["git"].as_object_mut().unwrap().remove(field);
+        }
+        let parsed = parse_settings_json(&value.to_string()).expect("old v1 settings");
+        assert_eq!(parsed, Settings::default());
+
+        let mut bad = Settings::default();
+        bad.git.refresh_interval_seconds = 2;
+        assert_eq!(
+            bad.validate().expect_err("interval").code,
+            ErrorCode::SettingsInvalid
+        );
     }
 
     #[test]

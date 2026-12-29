@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   deleteWorkspaceEntry: vi.fn(),
   pickExternalFiles: vi.fn(),
   pickFilesForCompare: vi.fn(),
+  pickSingleFileForCompare: vi.fn(),
   statGrant: vi.fn(),
   readGrantText: vi.fn(),
   openWorkspaceDocument: vi.fn(),
@@ -60,6 +61,29 @@ const mocks = vi.hoisted(() => ({
   resizeTerminal: vi.fn(),
   closeTerminal: vi.fn(),
   createXtermEmulator: vi.fn(),
+  // git / diff services
+  probeGit: vi.fn(),
+  getGitStatus: vi.fn(),
+  getGitBranches: vi.fn(),
+  stagePaths: vi.fn(),
+  unstagePaths: vi.fn(),
+  discardPaths: vi.fn(),
+  commitChanges: vi.fn(),
+  createBranch: vi.fn(),
+  deleteBranch: vi.fn(),
+  checkoutBranch: vi.fn(),
+  getGitRemotes: vi.fn(),
+  fetchRemote: vi.fn(),
+  pullRemote: vi.fn(),
+  pushRemote: vi.fn(),
+  cancelGit: vi.fn(),
+  getGitHistory: vi.fn(),
+  getCommitFiles: vi.fn(),
+  getWorktreeDiff: vi.fn(),
+  getCommitDiff: vi.fn(),
+  compareCommits: vi.fn(),
+  computeDiff: vi.fn(),
+  readDocumentDiskText: vi.fn(),
 }));
 
 vi.mock("./services/settings", () => ({
@@ -100,6 +124,32 @@ vi.mock("./services/terminal", () => ({
 vi.mock("./features/terminal/xtermEmulator", () => ({
   createXtermEmulator: mocks.createXtermEmulator,
 }));
+vi.mock("./services/git", () => ({
+  probeGit: mocks.probeGit,
+  getGitStatus: mocks.getGitStatus,
+  getGitBranches: mocks.getGitBranches,
+  stagePaths: mocks.stagePaths,
+  unstagePaths: mocks.unstagePaths,
+  discardPaths: mocks.discardPaths,
+  commitChanges: mocks.commitChanges,
+  createBranch: mocks.createBranch,
+  deleteBranch: mocks.deleteBranch,
+  checkoutBranch: mocks.checkoutBranch,
+  getGitRemotes: mocks.getGitRemotes,
+  fetchRemote: mocks.fetchRemote,
+  pullRemote: mocks.pullRemote,
+  pushRemote: mocks.pushRemote,
+  cancelGit: mocks.cancelGit,
+  getGitHistory: mocks.getGitHistory,
+  getCommitFiles: mocks.getCommitFiles,
+  getWorktreeDiff: mocks.getWorktreeDiff,
+  getCommitDiff: mocks.getCommitDiff,
+  compareCommits: mocks.compareCommits,
+}));
+vi.mock("./services/diff", () => ({
+  computeDiff: mocks.computeDiff,
+  readDocumentDiskText: mocks.readDocumentDiskText,
+}));
 
 vi.mock("./services/files", () => ({
   pickWorkspace: mocks.pickWorkspace,
@@ -113,6 +163,7 @@ vi.mock("./services/files", () => ({
   deleteWorkspaceEntry: mocks.deleteWorkspaceEntry,
   pickExternalFiles: mocks.pickExternalFiles,
   pickFilesForCompare: mocks.pickFilesForCompare,
+  pickSingleFileForCompare: mocks.pickSingleFileForCompare,
   statGrant: mocks.statGrant,
   readGrantText: mocks.readGrantText,
   openWorkspaceDocument: mocks.openWorkspaceDocument,
@@ -127,7 +178,7 @@ vi.mock("./services/files", () => ({
 
 const appInfoFixture: AppInfo = {
   name: "cat#",
-  version: "0.7.0",
+  version: "0.9.0",
   identifier: "com.catsharp.desktop",
   settingsSchemaVersion: 1,
   dbSchemaVersion: 2,
@@ -145,6 +196,8 @@ function emptyBootstrap(): Bootstrap_Serialize {
       terminalVisible: false,
       sidebarWidth: 260,
       activePaneId: "pane-1",
+      activeTool: "explorer",
+      toolStatesJson: "{}",
       documents: [],
     },
     workspace: null,
@@ -292,7 +345,7 @@ afterEach(() => {
 
 async function renderAppAndWait() {
   const result = render(<App />);
-  await screen.findByRole("heading", { name: "Explorer" });
+  await waitFor(() => expect(document.querySelector(".tool-panel__stack")).toBeTruthy());
   await waitFor(() => expect(mocks.getSettings).toHaveBeenCalledTimes(1));
   return result;
 }
@@ -328,6 +381,11 @@ function clickEditAction(name: string) {
 function clickViewToggle(name: string) {
   openViewMenu();
   fireEvent.click(screen.getByRole("menuitemcheckbox", { name }));
+}
+
+function clickViewTool(name: string) {
+  const rail = screen.getByRole("navigation", { name: "Tool views" });
+  fireEvent.click(within(rail).getByRole("button", { name }));
 }
 
 async function switchLanguageViaSettings(language: "ru" | "en") {
@@ -444,23 +502,27 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Editor" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
     expect(document.querySelector(".cm-editor")).toBeTruthy();
-    expect(await screen.findByText("Version v0.7.0")).toBeTruthy();
+    expect(await screen.findByText("Version v0.9.0")).toBeTruthy();
 
-    // Panel visibility is controlled from the View menu only.
-    clickViewToggle("Terminal");
+    // Tool Views are selected from the Tool Rail; hiding the panel keeps the
+    // terminal PTY and every tool component mounted.
+    clickViewTool("Terminal");
     expect(screen.getByRole("heading", { name: "Terminal" })).toBeTruthy();
     await waitFor(() => expect(mocks.openTerminal).toHaveBeenCalledTimes(1));
     expect(await screen.findByText("Running")).toBeTruthy();
 
-    clickViewToggle("Terminal");
+    clickViewToggle("Tool panel");
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
     expect(mocks.closeTerminal).not.toHaveBeenCalled();
 
-    clickViewToggle("Sidebar");
-    expect(screen.queryByRole("heading", { name: "Explorer" })).toBeNull();
+    clickViewToggle("Tool panel");
+    expect(screen.getByRole("heading", { name: "Terminal" })).toBeTruthy();
+    expect(mocks.openTerminal).toHaveBeenCalledTimes(1);
 
-    clickViewToggle("Sidebar");
+    clickViewTool("Explorer");
     expect(screen.getByRole("heading", { name: "Explorer" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
+    expect(mocks.closeTerminal).not.toHaveBeenCalled();
   });
 
   it("follows Windows system theme live while preference is system", async () => {
@@ -506,7 +568,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Редактор" })).toBeTruthy();
     expect(screen.getByText("Папка не открыта")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Открыть папку…" })).toBeTruthy();
-    expect(await screen.findByText("Версия v0.7.0")).toBeTruthy();
+    expect(await screen.findByText("Версия v0.9.0")).toBeTruthy();
     expect(document.documentElement.lang).toBe("ru");
 
     const saved = mocks.saveSettings.mock.calls[0]?.[0] as Settings;
@@ -517,7 +579,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "О программе cat#" }));
     dialog = screen.getByRole("dialog", { name: "О программе cat#" });
     expect(dialog.textContent).toContain("Лёгкий текстовый редактор с возможностями минималистичной IDE.");
-    expect(dialog.textContent).toContain("Версия v0.7.0");
+    expect(dialog.textContent).toContain("Версия v0.9.0");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Switch back to English through Settings and verify menus/status flip back.
@@ -533,7 +595,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
     expect(await screen.findByRole("heading", { name: "Explorer" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
-    expect(await screen.findByText("Version v0.7.0")).toBeTruthy();
+    expect(await screen.findByText("Version v0.9.0")).toBeTruthy();
     expect(document.documentElement.lang).toBe("en");
 
     const secondSave = mocks.saveSettings.mock.calls[1]?.[0] as Settings;
@@ -551,7 +613,7 @@ describe("App Stage 2 shell", () => {
 
     const dialog = screen.getByRole("dialog", { name: "About cat#" });
     expect(dialog.textContent).toContain("A lightweight text editor with minimalist IDE capabilities.");
-    expect(dialog.textContent).toContain("Version v0.7.0");
+    expect(dialog.textContent).toContain("Version v0.9.0");
     expect(document.activeElement).toBe(dialog.querySelector("[data-autofocus]"));
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -944,7 +1006,7 @@ describe("App UI hotfix v0.3.3", () => {
     const separator = screen.getByRole("separator", { name: "Resize sidebar" });
     const editorArea = document.querySelector(".editor-area") as HTMLElement;
     expect(aside.tagName).toBe("ASIDE");
-    expect(aside.getAttribute("aria-label")).toBe("Explorer");
+    expect(aside.getAttribute("aria-label")).toBe("Tool panel");
     expect(aside.style.width).toBe("260px");
     expect(separator.getAttribute("aria-controls")).toBe("sidebar-panel");
     expect(separator.getAttribute("aria-orientation")).toBe("vertical");
@@ -967,13 +1029,15 @@ describe("App UI hotfix v0.3.3", () => {
     expect(aside.style.width).toBe("340px");
 
     // Existing View menu command hides/shows the whole panel + separator and
-    // the custom width survives the toggle.
-    clickViewToggle("Sidebar");
+    // the custom width survives the toggle. The panel stays mounted while
+    // hidden so stateful tools (terminal PTY) keep running.
+    clickViewToggle("Tool panel");
     expect(screen.queryByRole("separator", { name: "Resize sidebar" })).toBeNull();
-    expect(document.querySelector("#sidebar-panel")).toBeNull();
+    expect((document.querySelector("#sidebar-panel") as HTMLElement).hidden).toBe(true);
     expect(document.querySelector(".editor-area")).toBeTruthy();
-    clickViewToggle("Sidebar");
+    clickViewToggle("Tool panel");
     const restoredAside = document.querySelector("#sidebar-panel") as HTMLElement;
+    expect(restoredAside.hidden).toBe(false);
     expect(restoredAside.style.width).toBe("340px");
     expect(screen.getByRole("separator", { name: "Resize sidebar" })).toBeTruthy();
 
@@ -1264,71 +1328,77 @@ describe("App UI hotfix v0.3.3", () => {
     expect((within(actions).getByRole("button", { name: "Open Folder…" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("controls sidebar and terminal only from the View menu with checked state and real panel visibility", async () => {
+  it("keeps only global display and pane commands in the View menu and switches Tool Views from the rail", async () => {
     await renderAppAndWait();
     await waitForInitialEditor();
 
-    // No toolbar buttons exist for panel visibility anymore.
-    expect(screen.queryByRole("button", { name: /sidebar/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /terminal/i })).toBeNull();
+    // The old toolbar stays removed; the vertical tool rail is the only Tool
+    // Views switcher and the View menu no longer duplicates it.
     expect(document.querySelector(".toolbar")).toBeNull();
+    const rail = screen.getByRole("navigation", { name: "Tool views" });
+    const railButton = (name: string) => within(rail).getByRole("button", { name });
+    expect(railButton("Explorer").getAttribute("aria-pressed")).toBe("true");
+    expect(railButton("Terminal").getAttribute("aria-pressed")).toBe("false");
 
     openViewMenu();
-    const sidebarItem = () => screen.getByRole("menuitemcheckbox", { name: "Sidebar" });
-    const terminalItem = () => screen.getByRole("menuitemcheckbox", { name: "Terminal" });
-    expect(sidebarItem().getAttribute("aria-checked")).toBe("true");
-    expect(terminalItem().getAttribute("aria-checked")).toBe("false");
-    // View menu keeps panel toggles and pane commands only; theme, language
-    // and vertical tabs were moved to Settings/removed in hotfix v0.5.2.
+    const panelItem = () => screen.getByRole("menuitemcheckbox", { name: "Tool panel" });
+    expect(panelItem().getAttribute("aria-checked")).toBe("true");
     const viewMenu = screen.getByRole("menu", { name: "View" });
     expect(within(viewMenu).getAllByRole("separator")).toHaveLength(1);
+    expect(within(viewMenu).queryByRole("menuitemradio")).toBeNull();
+    expect(within(viewMenu).queryByText("Tools")).toBeNull();
     expect(within(viewMenu).queryByText("Theme")).toBeNull();
     expect(within(viewMenu).queryByText("Language")).toBeNull();
     expect(within(viewMenu).queryByText("Vertical Tabs")).toBeNull();
     expect(within(viewMenu).getByText("Editor panes")).toBeTruthy();
+    expect(within(viewMenu).getByRole("menuitem", { name: "Split Right" })).toBeTruthy();
+    expect(within(viewMenu).getByRole("menuitem", { name: "Split Down" })).toBeTruthy();
+    expect(within(viewMenu).getByRole("menuitem", { name: "Close Pane" })).toBeTruthy();
 
-    // Toggling closes the menu and really hides the panel and its resizer.
-    fireEvent.click(sidebarItem());
+    // Hiding the tool panel closes the menu and hides the panel from the
+    // accessibility tree while keeping tool state mounted.
+    fireEvent.click(panelItem());
     expect(screen.queryByRole("menu")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Explorer" })).toBeNull();
     expect(screen.queryByRole("separator", { name: "Resize sidebar" })).toBeNull();
+    expect(railButton("Explorer").getAttribute("aria-pressed")).toBe("false");
     openViewMenu();
-    expect(sidebarItem().getAttribute("aria-checked")).toBe("false");
-    expect(terminalItem().getAttribute("aria-checked")).toBe("false");
+    expect(panelItem().getAttribute("aria-checked")).toBe("false");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
 
-    clickViewToggle("Sidebar");
+    clickViewToggle("Tool panel");
     expect(screen.getByRole("heading", { name: "Explorer" })).toBeTruthy();
     openViewMenu();
-    expect(sidebarItem().getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(sidebarItem());
+    expect(panelItem().getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(panelItem());
     expect(screen.queryByRole("heading", { name: "Explorer" })).toBeNull();
-    clickViewToggle("Sidebar");
+    // Clicking the active rail tool reopens the collapsed panel.
+    fireEvent.click(railButton("Explorer"));
     expect(screen.getByRole("heading", { name: "Explorer" })).toBeTruthy();
 
-    // Terminal: toggled from the View menu only; the running session exposes
-    // only its Stop action (panel visibility has no duplicate button).
-    clickViewToggle("Terminal");
+    // Selecting Terminal switches the single tool area and starts the PTY.
+    fireEvent.click(railButton("Terminal"));
     expect(screen.getByRole("heading", { name: "Terminal" })).toBeTruthy();
     await waitFor(() => expect(mocks.openTerminal).toHaveBeenCalledTimes(1));
     expect(await screen.findByText("Running")).toBeTruthy();
+    expect(railButton("Terminal").getAttribute("aria-pressed")).toBe("true");
+    expect(railButton("Explorer").getAttribute("aria-pressed")).toBe("false");
     const terminalPanel = document.querySelector(".terminal-panel") as HTMLElement;
     expect(within(terminalPanel).getByRole("button", { name: "Stop" })).toBeTruthy();
     expect(within(terminalPanel).queryByRole("button", { name: /hide/i })).toBeNull();
     openViewMenu();
-    expect(sidebarItem().getAttribute("aria-checked")).toBe("true");
-    expect(terminalItem().getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(terminalItem());
+    expect(panelItem().getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(panelItem());
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
     expect(mocks.closeTerminal).not.toHaveBeenCalled();
     openViewMenu();
-    expect(sidebarItem().getAttribute("aria-checked")).toBe("true");
-    expect(terminalItem().getAttribute("aria-checked")).toBe("false");
+    expect(panelItem().getAttribute("aria-checked")).toBe("false");
     fireEvent.keyDown(document, { key: "Escape" });
-
-    expect(screen.queryByRole("button", { name: /sidebar/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /terminal/i })).toBeNull();
+    expect(screen.queryByRole("menu")).toBeNull();
+    clickViewToggle("Tool panel");
+    expect(screen.getByRole("heading", { name: "Terminal" })).toBeTruthy();
+    expect(mocks.openTerminal).toHaveBeenCalledTimes(1);
   });
 
   it("anchors every dropdown to its trigger, flips/shifts at window bounds and survives resize and RU", async () => {
@@ -1492,7 +1562,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(aboutLogo?.querySelector("path")?.getAttribute("d")).toBe(logoPath);
     expect(dialog.querySelector("img")).toBeNull();
     expect(within(dialog).getByText("cat#")).toBeTruthy();
-    expect(dialog.textContent).toContain("Version v0.7.0");
+    expect(dialog.textContent).toContain("Version v0.9.0");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Both instances inherit the accent color through currentColor, so they
@@ -1514,7 +1584,7 @@ describe("App UI hotfix v0.3.3", () => {
       "About cat#",
     ]);
     expect(within(helpMenu).getAllByRole("separator")).toHaveLength(1);
-    const versionInfo = within(helpMenu).getByText("Version v0.7.0");
+    const versionInfo = within(helpMenu).getByText("Version v0.9.0");
     expect(versionInfo.closest("button")).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
 
@@ -1526,7 +1596,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(within(ruHelp).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "О программе cat#",
     ]);
-    const ruVersion = within(ruHelp).getByText("Версия v0.7.0");
+    const ruVersion = within(ruHelp).getByText("Версия v0.9.0");
     expect(ruVersion.closest("button")).toBeNull();
   });
 
@@ -2301,6 +2371,10 @@ describe("Hotfix v0.5.1 split pane sizing", () => {
   it("drags, resizes by keyboard, resets on double click and persists the final ratio", async () => {
     await renderAppAndWait();
     await waitForInitialEditor();
+    // Splitting requires at least two eligible open tabs.
+    await openWorkspaceFiles([{ name: "notes.txt", text: "hello\n" }]);
+    fireEvent.click(screen.getByRole("treeitem", { name: "notes.txt" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("notes.txt"));
     clickViewAction("Split Right");
     await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(2));
     const split = document.querySelector(".editor-split") as HTMLElement;
@@ -2470,7 +2544,7 @@ describe("Hotfix v0.5.2 empty editor close button", () => {
     expect(document.querySelector(".editor-empty__close")).toBeNull();
   });
 
-  it("targets the corresponding empty tab in nested Split panes without touching others", async () => {
+  it("targets the corresponding placeholder tab in nested Split panes without touching other panes", async () => {
     const bootstrap = emptyBootstrap();
     bootstrap.session.layout = {
       type: "split",
@@ -2486,33 +2560,50 @@ describe("Hotfix v0.5.2 empty editor close button", () => {
       },
     };
     bootstrap.session.panes = [{ paneId: "pane-1" }, { paneId: "pane-2" }, { paneId: "pane-3" }];
+    bootstrap.session.documents = [
+      {
+        docId: "doc-l1",
+        title: "one.txt",
+        kind: "workspace",
+        displayPath: "one.txt",
+        encoding: "utf8",
+        eol: "lf",
+        stamp: null,
+        readOnly: false,
+        missing: true,
+      },
+      {
+        docId: "doc-l2",
+        title: "two.txt",
+        kind: "workspace",
+        displayPath: "two.txt",
+        encoding: "utf8",
+        eol: "lf",
+        stamp: null,
+        readOnly: false,
+        missing: true,
+      },
+    ];
     bootstrap.session.tabs = [
-      { tabId: "tab-e1", docId: "doc-g1", paneId: "pane-1", position: 0, active: true, languageOverride: null, draftId: null },
+      { tabId: "tab-l1", docId: "doc-l1", paneId: "pane-1", position: 0, active: true, languageOverride: null, draftId: null },
       { tabId: "tab-e2", docId: "doc-g2", paneId: "pane-2", position: 0, active: true, languageOverride: null, draftId: null },
-      { tabId: "tab-e3", docId: "doc-g3", paneId: "pane-3", position: 0, active: true, languageOverride: null, draftId: null },
+      { tabId: "tab-l2", docId: "doc-l2", paneId: "pane-3", position: 0, active: true, languageOverride: null, draftId: null },
     ];
     bootstrap.session.activePaneId = "pane-1";
     mocks.getBootstrap.mockResolvedValueOnce(bootstrap);
 
     await renderAppAndWait();
     await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(3));
-    expect(screen.getAllByRole("button", { name: "Close empty tab in editor" })).toHaveLength(3);
+    expect(screen.getAllByRole("button", { name: "Close empty tab in editor" })).toHaveLength(1);
     const pane2 = document.querySelector('[data-pane-id="pane-2"]') as HTMLElement;
     fireEvent.click(within(pane2).getByRole("button", { name: "Close empty tab in editor" }));
     await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(2));
     expect(document.querySelector('[data-pane-id="pane-2"]')).toBeNull();
     expect(document.querySelector('[data-pane-id="pane-1"]')).toBeTruthy();
     expect(document.querySelector('[data-pane-id="pane-3"]')).toBeTruthy();
-    expect(screen.getAllByRole("tab", { name: "Empty tab" })).toHaveLength(2);
-    expect(mocks.closeDocument).not.toHaveBeenCalled();
-
-    const pane1 = document.querySelector('[data-pane-id="pane-1"]') as HTMLElement;
-    fireEvent.click(within(pane1).getByRole("button", { name: "Close empty tab in editor" }));
-    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(1));
-    expect(document.querySelector('[data-pane-id="pane-1"]')).toBeNull();
-    expect(document.querySelector('[data-pane-id="pane-3"]')).toBeTruthy();
-    expect(screen.getAllByRole("tab", { name: "Empty tab" })).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Close empty tab in editor" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /one\.txt/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /two\.txt/ })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Empty tab" })).toBeNull();
     expect(mocks.closeDocument).not.toHaveBeenCalled();
   });
 });
@@ -2554,6 +2645,8 @@ describe("Stage 5 session and settings", () => {
       terminalVisible: true,
       sidebarWidth: 360,
       activePaneId: "pane-2",
+      activeTool: "terminal",
+      toolStatesJson: "{\"search\":{\"query\":\"needle\",\"regex\":false,\"caseSensitive\":false,\"extensions\":\"\"}}",
       documents: [
         {
           docId: "doc-notes",
@@ -2611,8 +2704,6 @@ describe("Stage 5 session and settings", () => {
     expect(screen.getByRole("heading", { name: "Terminal" })).toBeTruthy();
     const aside = document.querySelector("#sidebar-panel") as HTMLElement;
     await waitFor(() => expect(aside.style.width).toBe("360px"));
-    expect(await screen.findByRole("treeitem", { name: "notes.txt" })).toBeTruthy();
-    expect(screen.getByText("demo")).toBeTruthy();
 
     await waitFor(() => expect(mocks.sessionSave).toHaveBeenCalled(), { timeout: 4000 });
     const snapshot = mocks.sessionSave.mock.calls.at(-1)?.[0] as Bootstrap_Serialize["session"];
@@ -2626,8 +2717,19 @@ describe("Stage 5 session and settings", () => {
     expect(snapshot.activePaneId).toBe("pane-2");
     expect(snapshot.sidebarWidth).toBe(360);
     expect(snapshot.terminalVisible).toBe(true);
+    expect(snapshot.activeTool).toBe("terminal");
+    expect(JSON.parse(snapshot.toolStatesJson ?? "{}")).toMatchObject({
+      search: { query: "needle" },
+    });
     expect(snapshot.tabs.find((tab) => tab.docId === "doc-untitled-2")?.draftId).toBe("draft-u2");
     expect(snapshot.tabs.find((tab) => tab.docId === "doc-notes")?.languageOverride).toBe("rust");
+
+    // The single tool area restored Terminal; switching to Explorer shows the
+    // restored workspace tree without losing the terminal session.
+    const rail = screen.getByRole("navigation", { name: "Tool views" });
+    fireEvent.click(within(rail).getByRole("button", { name: "Explorer" }));
+    expect(await screen.findByRole("treeitem", { name: "notes.txt" })).toBeTruthy();
+    expect(screen.getByText("demo")).toBeTruthy();
   });
 
   it("shows a settings warning and supports settings import/export and modal editing", async () => {
@@ -2809,15 +2911,16 @@ describe("Stage 5 session and settings", () => {
 });
 
 describe("Stage 6 project search", () => {
-  it("opens Search in Project from Edit, streams results and jumps to the selected match", async () => {
+  it("opens the Search tool from the Tool Rail, streams results and jumps to the selected match", async () => {
     await renderAppAndWait();
     await waitForInitialEditor();
 
-    // Without a workspace the menu item is disabled.
+    // Project search lives in Tool Views; Edit no longer duplicates it.
     openEditMenu();
-    expect(
-      (screen.getByRole("menuitem", { name: "Search in Project…" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    const editMenu = screen.getByRole("menu", { name: "Edit" });
+    expect(within(editMenu).queryByRole("menuitem", { name: /Search/i })).toBeNull();
+    expect(within(editMenu).queryByText(/Search in Project/i)).toBeNull();
+    expect(within(editMenu).getByRole("menuitem", { name: "Find and Replace…" })).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
 
     await openNotesFromExplorer();
@@ -2829,12 +2932,13 @@ describe("Stage 6 project search", () => {
       },
     );
 
-    clickEditAction("Search in Project…");
-    const dialog = await screen.findByRole("dialog", { name: "Search in Project" });
-    fireEvent.change(within(dialog).getByLabelText("Search for"), {
+    clickViewTool("Search");
+    const panel = await screen.findByRole("region", { name: "Search in Project" });
+    expect(screen.queryByRole("dialog", { name: "Search in Project" })).toBeNull();
+    fireEvent.change(within(panel).getByLabelText("Search for"), {
       target: { value: "hello" },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Search" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Search" }));
 
     await waitFor(() => expect(mocks.startProjectSearch).toHaveBeenCalledTimes(1));
     expect(mocks.startProjectSearch.mock.calls[0]?.[0]).toEqual({
@@ -2863,18 +2967,17 @@ describe("Stage 6 project search", () => {
       });
     });
 
-    const result = await within(dialog).findByRole("button", {
+    const result = await within(panel).findByRole("button", {
       name: "Open notes.txt at line 1",
     });
     fireEvent.click(result);
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Search in Project" })).toBeNull(),
-    );
     await waitFor(() => {
       const selection = editorView().state.selection.main;
       expect(selection.from).toBe(0);
       expect(selection.to).toBe(5);
     });
+    // Search stays mounted as a tool view, preserving its results.
+    expect(within(panel).getByRole("button", { name: "Open notes.txt at line 1" })).toBeTruthy();
   });
 });
 
@@ -2894,7 +2997,7 @@ describe("Stage 7 terminal integration", () => {
     const { unmount } = await renderAppAndWait();
     await waitForInitialEditor();
 
-    clickViewToggle("Terminal");
+    clickViewTool("Terminal");
     await waitFor(() => expect(mocks.openTerminal).toHaveBeenCalledTimes(1));
     expect(mocks.openTerminal.mock.calls[0]?.[0]).toEqual({ cols: 80, rows: 24 });
     expect(await screen.findByText("Running")).toBeTruthy();
@@ -2925,11 +3028,11 @@ describe("Stage 7 terminal integration", () => {
     );
     expect(decoded).toBe("echo hi\r");
 
-    // Hiding the panel does not close the PTY session.
-    clickViewToggle("Terminal");
+    // Hiding the panel or switching tools does not close the PTY session.
+    clickViewToggle("Tool panel");
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
     expect(mocks.closeTerminal).not.toHaveBeenCalled();
-    clickViewToggle("Terminal");
+    clickViewToggle("Tool panel");
     expect(screen.getByRole("heading", { name: "Terminal" })).toBeTruthy();
     expect(mocks.openTerminal).toHaveBeenCalledTimes(1);
 
@@ -2944,5 +3047,424 @@ describe("Stage 7 terminal integration", () => {
 
     unmount();
     await waitFor(() => expect(mocks.closeTerminal).toHaveBeenCalledWith("term-2"));
+  });
+});
+
+describe("Stage 8-9 Tool Views + Git + Diff", () => {
+  it("restores the active tool and saved view state, and keeps tool state while switching tabs", async () => {
+    const bootstrap = emptyBootstrap();
+    bootstrap.session.activeTool = "search";
+    bootstrap.session.toolStatesJson = JSON.stringify({
+      search: { query: "persisted", regex: true, caseSensitive: false, extensions: "ts" },
+    });
+    mocks.getBootstrap.mockResolvedValueOnce(bootstrap);
+
+    await renderAppAndWait();
+    await waitForInitialEditor();
+
+    expect(screen.getByRole("region", { name: "Search in Project" })).toBeTruthy();
+    const queryInput = screen.getByLabelText("Search for") as HTMLInputElement;
+    expect(queryInput.value).toBe("persisted");
+    expect((screen.getByLabelText("Regular expression") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("File extensions") as HTMLInputElement).value).toBe("ts");
+
+    const rail = screen.getByRole("navigation", { name: "Tool views" });
+    fireEvent.click(within(rail).getByRole("button", { name: "Explorer" }));
+    expect(screen.getByRole("heading", { name: "Explorer" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Search in Project" })).toBeNull();
+
+    fireEvent.click(within(rail).getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("region", { name: "Search in Project" })).toBeTruthy();
+    expect((screen.getByLabelText("Search for") as HTMLInputElement).value).toBe("persisted");
+
+    await waitFor(
+      () =>
+        expect(
+          mocks.sessionSave.mock.calls.some((call) => {
+            const snapshot = call[0] as {
+              activeTool?: string;
+              toolStatesJson?: string;
+            };
+            if (snapshot.activeTool !== "search") return false;
+            const states = JSON.parse(snapshot.toolStatesJson ?? "{}") as {
+              search?: { query?: string };
+            };
+            return states.search?.query === "persisted";
+          }),
+        ).toBe(true),
+      { timeout: 3000 },
+    );
+  });
+
+  it("opens a Git working diff in the Diff tool, persists the tool state and keeps Git selection on return", async () => {
+    const bootstrap = emptyBootstrap();
+    bootstrap.workspace = { rootPath: "C:\\work\\demo" };
+    mocks.getBootstrap.mockResolvedValueOnce(bootstrap);
+    mocks.probeGit.mockResolvedValue({
+      available: true,
+      version: "2.51.0",
+      repoRoot: "C:\\work\\demo",
+      branch: "main",
+      reason: null,
+    });
+    mocks.getGitStatus.mockResolvedValue({
+      branch: "main",
+      upstream: null,
+      detached: false,
+      ahead: 0,
+      behind: 0,
+      files: [
+        {
+          path: "notes.txt",
+          origPath: null,
+          indexStatus: ".",
+          worktreeStatus: "M",
+          staged: false,
+          unstaged: true,
+          untracked: false,
+          conflicted: false,
+        },
+      ],
+    });
+    mocks.getWorktreeDiff.mockResolvedValue({
+      left: { label: "Index:notes.txt", text: "one\nold\n" },
+      right: { label: "Working tree:notes.txt", text: "one\nnew\n" },
+    });
+    mocks.computeDiff.mockImplementation(async (req) => ({
+      leftLabel: req.leftLabel,
+      rightLabel: req.rightLabel,
+      rows: [
+        { kind: "equal", oldLine: 1, newLine: 1, oldText: "one", newText: null },
+        { kind: "change", oldLine: 2, newLine: 2, oldText: "old", newText: "new" },
+      ],
+      stats: { additions: 1, deletions: 1, changes: 1, unchanged: 1 },
+      large: false,
+    }));
+
+    const { container } = await renderAppAndWait();
+    await waitForInitialEditor();
+    const rail = screen.getByRole("navigation", { name: "Tool views" });
+    fireEvent.click(within(rail).getByRole("button", { name: "Git" }));
+    await waitFor(() => expect(mocks.getGitStatus).toHaveBeenCalled());
+    const fileRow = await screen.findByRole("button", { name: /notes\.txt/ });
+    fireEvent.click(fileRow);
+    expect(screen.getByLabelText("Selected file: notes.txt")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Changes diff" }));
+
+    await waitFor(() =>
+      expect(mocks.getWorktreeDiff).toHaveBeenCalledWith("notes.txt", "working"),
+    );
+    await waitFor(() => expect(mocks.computeDiff).toHaveBeenCalled());
+    await waitFor(() => expect(container.querySelector(".diff-view")).toBeTruthy());
+    expect(screen.getByRole("heading", { name: "Diff" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Git" })).toBeNull();
+    expect(container.querySelector(".diff-split")?.textContent).toContain("new");
+
+    await waitFor(
+      () =>
+        expect(
+          mocks.sessionSave.mock.calls.some((call) => {
+            const snapshot = call[0] as {
+              activeTool?: string;
+              toolStatesJson?: string;
+            };
+            if (snapshot.activeTool !== "diff") return false;
+            const states = JSON.parse(snapshot.toolStatesJson ?? "{}") as {
+              diff?: { source?: { kind?: string; path?: string } };
+              git?: { selectedPath?: string };
+            };
+            return (
+              states.git?.selectedPath === "notes.txt" &&
+              states.diff?.source?.kind === "git-worktree" &&
+              states.diff?.source?.path === "notes.txt"
+            );
+          }),
+        ).toBe(true),
+      { timeout: 3000 },
+    );
+
+    // Returning to Git keeps the selected file without duplicating state.
+    fireEvent.click(within(rail).getByRole("button", { name: "Git" }));
+    expect(screen.getByRole("heading", { name: "Git" })).toBeTruthy();
+    expect(screen.getByLabelText("Selected file: notes.txt")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Diff" })).toBeNull();
+  });
+});
+
+describe("Stage 8-9+ Split View protection, Tool Views settings and new settings", () => {
+  it("disables Split Right/Down with a short hint until two live tabs exist", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+
+    openViewMenu();
+    const splitRight = () =>
+      screen.getByRole("menuitem", { name: "Split Right" }) as HTMLButtonElement;
+    const splitDown = () =>
+      screen.getByRole("menuitem", { name: "Split Down" }) as HTMLButtonElement;
+    expect(splitRight().disabled).toBe(true);
+    expect(splitDown().disabled).toBe(true);
+    expect(splitRight().getAttribute("title")).toBe(
+      "Open at least two tabs to split the editor",
+    );
+    expect(screen.getByText("Open at least two tabs to split the editor")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    // Opening a second live document enables splitting.
+    await openWorkspaceFiles([{ name: "notes.txt", text: "hello\n" }]);
+    fireEvent.click(screen.getByRole("treeitem", { name: "notes.txt" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("notes.txt"));
+    openViewMenu();
+    expect(splitRight().disabled).toBe(false);
+    expect(splitDown().disabled).toBe(false);
+    expect(splitRight().getAttribute("title")).toBeNull();
+    expect(screen.queryByText("Open at least two tabs to split the editor")).toBeNull();
+    fireEvent.click(splitRight());
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(2));
+  });
+
+  it("auto-collapses panes when closing a tab leaves fewer than two live tabs and keeps dirty buffers", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    await openWorkspaceFiles([{ name: "notes.txt", text: "hello\n" }]);
+    fireEvent.click(screen.getByRole("treeitem", { name: "notes.txt" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("notes.txt"));
+    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("hello"));
+
+    // Make the workspace buffer dirty before splitting.
+    act(() => {
+      editorView().dispatch({ changes: { from: 0, insert: "dirty " } });
+    });
+    await waitFor(() => expect(editorView().state.doc.toString()).toContain("dirty "));
+
+    clickViewAction("Split Right");
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(2));
+    const firstPane = document.querySelector(".editor-pane") as HTMLElement;
+    expect(within(firstPane).getByRole("tab", { name: "Untitled 1" })).toBeTruthy();
+
+    // Closing the clean tab in the first pane removes the empty pane and
+    // collapses back to one pane without discarding the dirty document.
+    fireEvent.click(within(firstPane).getByRole("button", { name: "Close Untitled 1" }));
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(1));
+    expect(mocks.closeDocument).toHaveBeenCalledWith("doc-untitled-1");
+    expect(mocks.closeDocument).not.toHaveBeenCalledWith("doc-notes.txt");
+    expect(screen.getByTestId("document-title").textContent).toContain("notes.txt");
+    expect(screen.getByRole("tab", { name: /notes\.txt/ }).getAttribute("aria-label")).toContain(
+      "Unsaved changes",
+    );
+    expect(editorView().state.doc.toString()).toContain("dirty hello");
+  });
+
+  it("collapses a restored split with fewer than two live tabs while keeping placeholders and dirty drafts", async () => {
+    const bootstrap = emptyBootstrap();
+    bootstrap.session = {
+      layout: {
+        type: "split",
+        dir: "row",
+        ratio: 0.5,
+        a: { type: "pane", paneId: "pane-1" },
+        b: { type: "pane", paneId: "pane-2" },
+      },
+      panes: [{ paneId: "pane-1" }, { paneId: "pane-2" }],
+      tabs: [
+        {
+          tabId: "tab-live",
+          docId: "doc-notes",
+          paneId: "pane-1",
+          position: 0,
+          active: true,
+          languageOverride: null,
+          draftId: "draft-notes",
+        },
+        {
+          tabId: "tab-placeholder",
+          docId: "doc-missing",
+          paneId: "pane-2",
+          position: 0,
+          active: true,
+          languageOverride: null,
+          draftId: null,
+        },
+      ],
+      sidebarVisible: true,
+      terminalVisible: false,
+      sidebarWidth: 260,
+      activePaneId: "pane-1",
+      activeTool: "explorer",
+      toolStatesJson: "{}",
+      documents: [
+        {
+          docId: "doc-notes",
+          title: "notes.txt",
+          kind: "workspace",
+          displayPath: "notes.txt",
+          encoding: "utf8",
+          eol: "lf",
+          stamp: { ...stampFixture },
+          readOnly: false,
+          missing: true,
+        },
+      ],
+    };
+    mocks.getBootstrap.mockResolvedValueOnce(bootstrap);
+    mocks.draftRead.mockResolvedValueOnce({
+      base: null,
+      generation: 2,
+      snapshot: "dirty keep",
+      patches: [],
+      validThroughSeq: 1,
+      truncated: false,
+    });
+
+    await renderAppAndWait();
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(1));
+    expect(document.querySelectorAll(".cm-content")[0]?.textContent).toContain("dirty keep");
+    expect(screen.getByRole("tab", { name: /notes\.txt/ }).getAttribute("aria-label")).toContain(
+      "Unsaved changes",
+    );
+    expect(screen.getByRole("tab", { name: /notes\.txt/ }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    // The placeholder tab survives the normalization and no document is closed.
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+    expect(screen.getAllByRole("tab", { name: "Empty tab" })).toHaveLength(1);
+    expect(mocks.closeDocument).not.toHaveBeenCalled();
+  });
+
+  it("ignores saved tool state, active tool and panel width when Tool Views settings disable them", async () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.toolViews = {
+      rememberActiveTool: false,
+      preserveState: false,
+      preservePanelWidth: false,
+    };
+    const bootstrap = emptyBootstrap();
+    bootstrap.settings = structuredClone(settings) as Settings_Serialize;
+    bootstrap.workspace = { rootPath: "C:\\work\\demo" };
+    bootstrap.session.activeTool = "search";
+    bootstrap.session.toolStatesJson = JSON.stringify({
+      search: { query: "persisted", regex: true, caseSensitive: false, extensions: "ts" },
+    });
+    bootstrap.session.sidebarWidth = 420;
+    mocks.getSettings.mockResolvedValue(settings);
+    mocks.getBootstrap.mockResolvedValueOnce(bootstrap);
+
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    expect(screen.getByRole("heading", { name: "Explorer" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Search in Project" })).toBeNull();
+    const aside = document.querySelector("#sidebar-panel") as HTMLElement;
+    await waitFor(() => expect(aside.style.width).toBe("260px"));
+
+    // Switching the active tool still saves defaults instead of the ignored values.
+    clickViewTool("Search");
+    expect(screen.getByRole("region", { name: "Search in Project" })).toBeTruthy();
+    const searchInput = screen.getByLabelText("Search for") as HTMLInputElement;
+    expect(searchInput.value).toBe("");
+    fireEvent.change(searchInput, { target: { value: "needle" } });
+    await waitFor(
+      () => {
+        const snapshot = mocks.sessionSave.mock.calls.at(-1)?.[0] as
+          | Bootstrap_Serialize["session"]
+          | undefined;
+        expect(snapshot?.activeTool).toBe("explorer");
+        expect(snapshot?.toolStatesJson).toBe("{}");
+        expect(snapshot?.sidebarWidth).toBe(260);
+      },
+      { timeout: 4000 },
+    );
+  });
+
+  it("groups Diff, Tool Views, Terminal and Git settings in existing sections, saves and restores them", async () => {
+    await renderAppAndWait();
+    await waitForInitialEditor();
+    clickFileAction("Settings…");
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    const tabs = within(dialog).getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Language",
+      "Appearance",
+      "Editor",
+      "Session & Recovery",
+      "Terminal",
+      "Git",
+    ]);
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Editor" }));
+    expect(
+      (within(dialog).getByLabelText(/^Default view mode/) as HTMLSelectElement).value,
+    ).toBe("split");
+    fireEvent.change(within(dialog).getByLabelText(/^Default view mode/), {
+      target: { value: "unified" },
+    });
+    fireEvent.click(within(dialog).getByLabelText(/^Ignore whitespace by default/));
+    fireEvent.click(within(dialog).getByLabelText(/^Synchronized scrolling/));
+    fireEvent.click(within(dialog).getByLabelText(/^Show line numbers/));
+    fireEvent.click(within(dialog).getByLabelText(/^Highlight inline changes/));
+    fireEvent.click(within(dialog).getByLabelText(/^Auto-refresh comparison/));
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Session & Recovery" }));
+    expect(
+      (within(dialog).getByLabelText(/^Remember last tool/) as HTMLInputElement).checked,
+    ).toBe(true);
+    fireEvent.click(within(dialog).getByLabelText(/^Remember last tool/));
+    fireEvent.click(within(dialog).getByLabelText(/^Preserve tool state/));
+    fireEvent.click(within(dialog).getByLabelText(/^Remember panel width/));
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Terminal" }));
+    expect(
+      (within(dialog).getByLabelText(/^Confirm stopping terminal/) as HTMLInputElement).checked,
+    ).toBe(true);
+    fireEvent.click(within(dialog).getByLabelText(/^Auto-resize terminal/));
+    fireEvent.click(within(dialog).getByLabelText(/^Show shell/));
+    fireEvent.click(within(dialog).getByLabelText(/^Show working directory/));
+    fireEvent.click(within(dialog).getByLabelText(/^Confirm stopping terminal/));
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Git" }));
+    expect(
+      (within(dialog).getByLabelText(/^Auto-refresh status/) as HTMLInputElement).checked,
+    ).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText(/^Refresh interval \(seconds\)/), {
+      target: { value: "25" },
+    });
+    fireEvent.click(within(dialog).getByLabelText(/^Auto-refresh status/));
+    fireEvent.click(within(dialog).getByLabelText(/^Show untracked files/));
+    fireEvent.click(within(dialog).getByLabelText(/^Show branch details/));
+    fireEvent.click(within(dialog).getByLabelText(/^Confirm destructive actions/));
+    fireEvent.click(within(dialog).getByLabelText(/^Refresh after Git operations/));
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.saveSettings).toHaveBeenCalledTimes(1));
+    const saved = mocks.saveSettings.mock.calls[0]?.[0] as Settings;
+    expect(saved.diff).toEqual({
+      defaultViewMode: "unified",
+      ignoreWhitespace: true,
+      syncScroll: false,
+      showLineNumbers: false,
+      showIntraline: false,
+      autoRefresh: false,
+    });
+    expect(saved.toolViews).toEqual({
+      rememberActiveTool: false,
+      preserveState: false,
+      preservePanelWidth: false,
+    });
+    expect(saved.terminal).toEqual({
+      shell: "powershell",
+      workingDirectory: null,
+      autoResize: false,
+      showShell: false,
+      showCwd: false,
+      confirmStop: false,
+    });
+    expect(saved.git).toEqual({
+      executablePath: null,
+      autoRefresh: false,
+      refreshIntervalSeconds: 25,
+      showUntracked: false,
+      showBranchDetails: false,
+      confirmDestructive: false,
+      autoRefreshAfterOperations: false,
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
   });
 });

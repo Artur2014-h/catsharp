@@ -22,8 +22,36 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   // Legacy v1 field kept so existing settings.json files still parse; tabs are always horizontal.
   tabs: { vertical: false },
-  terminal: { shell: "powershell", workingDirectory: null },
-  git: { executablePath: null },
+  terminal: {
+    shell: "powershell",
+    workingDirectory: null,
+    autoResize: true,
+    showShell: true,
+    showCwd: true,
+    confirmStop: true,
+  },
+  git: {
+    executablePath: null,
+    autoRefresh: true,
+    refreshIntervalSeconds: 10,
+    showUntracked: true,
+    showBranchDetails: true,
+    confirmDestructive: true,
+    autoRefreshAfterOperations: true,
+  },
+  toolViews: {
+    rememberActiveTool: true,
+    preserveState: true,
+    preservePanelWidth: true,
+  },
+  diff: {
+    defaultViewMode: "split",
+    ignoreWhitespace: false,
+    syncScroll: true,
+    showLineNumbers: true,
+    showIntraline: true,
+    autoRefresh: true,
+  },
   keybindings: {},
 };
 

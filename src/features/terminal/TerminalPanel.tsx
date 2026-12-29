@@ -3,10 +3,10 @@ import {
   useEffect,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 
 import type { TerminalShell } from "../../bindings";
+import { Modal } from "../../components/Modal";
 import { useI18n } from "../../i18n";
 import { toAppError } from "../../services/errors";
 import {
@@ -21,7 +21,7 @@ import { createXtermEmulator, type XtermEmulator } from "./xtermEmulator";
 import { terminalThemeFor, terminalThemeName } from "./xtermTheme";
 
 export type TerminalPanelProps = {
-  /** Panel visibility from the View menu; hiding keeps the shell session alive. */
+  /** Panel visibility from Tool Views; hiding keeps the shell session alive. */
   visible: boolean;
 };
 
@@ -37,9 +37,11 @@ function shellLabel(shell: TerminalShell): string {
 }
 
 /**
- * Bottom terminal panel backed by one ConPTY session in cat-core. The panel
- * stays mounted while hidden so toggling View → Terminal does not terminate
- * the running shell; unmounting/app exit closes it (Job Object kills the tree).
+ * Terminal Tool View backed by one ConPTY session in cat-core. The panel
+ * stays mounted while hidden so switching tools or collapsing the tool panel
+ * does not terminate the running shell; unmounting/app exit closes it (Job
+ * Object kills the tree). Controls wrap adaptively so narrow tool panels stay
+ * usable without horizontal scrolling.
  */
 export function TerminalPanel({ visible }: TerminalPanelProps) {
   const { settings } = useSettings();
@@ -62,6 +64,7 @@ export function TerminalPanel({ visible }: TerminalPanelProps) {
   const [sessionInfo, setSessionInfo] = useState<SessionInfo | null>(null);
   const [exitCode, setExitCode] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
 
   const disposeEmulator = useCallback(() => {
     dataDisposableRef.current?.();
@@ -98,6 +101,7 @@ export function TerminalPanel({ visible }: TerminalPanelProps) {
     setSessionInfo(null);
     setExitCode(null);
     setErrorMessage(null);
+    setStopConfirmOpen(false);
 
     const emulator = createXtermEmulator({
       fontSize: settingsRef.current.editor.fontSize,
@@ -142,6 +146,7 @@ export function TerminalPanel({ visible }: TerminalPanelProps) {
             exitedRef.current = true;
             terminalIdRef.current = null;
             pendingInputRef.current = [];
+            setStopConfirmOpen(false);
             setExitCode(exit.exitCode ?? null);
             if (exit.error) {
               setErrorMessage(formatError(exit.error));
@@ -169,9 +174,11 @@ export function TerminalPanel({ visible }: TerminalPanelProps) {
         sendInput(info.terminalId, encoded);
       }
       setStatus("running");
-      const latestSize = emulatorRef.current?.fit();
-      if (latestSize) {
-        void resizeTerminal(info.terminalId, latestSize.cols, latestSize.rows).catch(() => {});
+      if (settingsRef.current.terminal.autoResize) {
+        const latestSize = emulatorRef.current?.fit();
+        if (latestSize) {
+          void resizeTerminal(info.terminalId, latestSize.cols, latestSize.rows).catch(() => {});
+        }
       }
       emulatorRef.current?.focus();
     } catch (error) {
@@ -189,16 +196,23 @@ export function TerminalPanel({ visible }: TerminalPanelProps) {
     void startSession();
   }, [startSession, status, visible]);
 
+  // Dismiss a pending stop confirmation when the tool panel is hidden.
+  useEffect(() => {
+    if (!visible) setStopConfirmOpen(false);
+  }, [visible]);
+
   // Refit and focus an already-running session whenever the panel is shown
   // again; hiding never closes the PTY session.
   useEffect(() => {
     if (!visible) return;
     const emulator = emulatorRef.current;
     if (!emulator) return;
-    const size = emulator.fit();
-    const id = terminalIdRef.current;
-    if (id) {
-      void resizeTerminal(id, size.cols, size.rows).catch(() => {});
+    if (settingsRef.current.terminal.autoResize) {
+      const size = emulator.fit();
+      const id = terminalIdRef.current;
+      if (id) {
+        void resizeTerminal(id, size.cols, size.rows).catch(() => {});
+      }
     }
     emulator.focus();
   }, [visible]);
@@ -209,6 +223,7 @@ export function TerminalPanel({ visible }: TerminalPanelProps) {
     if (!container) return;
     const handleResize = () => {
       if (!visibleRef.current) return;
+      if (!settingsRef.current.terminal.autoResize) return;
       const emulator = emulatorRef.current;
       if (!emulator) return;
       const size = emulator.fit();
@@ -261,6 +276,7 @@ export function TerminalPanel({ visible }: TerminalPanelProps) {
     if (!id) return;
     terminalIdRef.current = null;
     pendingInputRef.current = [];
+    setStopConfirmOpen(false);
     const token = runTokenRef.current;
     try {
       await closeTerminal(id);
@@ -276,10 +292,23 @@ export function TerminalPanel({ visible }: TerminalPanelProps) {
     }
   }, [formatError]);
 
+  const requestStop = useCallback(() => {
+    if (settingsRef.current.terminal.confirmStop) {
+      setStopConfirmOpen(true);
+      return;
+    }
+    void stopSession();
+  }, [stopSession]);
+
   const startNewSession = useCallback(() => {
     if (status === "starting" || status === "running") return;
     void startSession();
   }, [startSession, status]);
+
+  const confirmStop = useCallback(() => {
+    setStopConfirmOpen(false);
+    void stopSession();
+  }, [stopSession]);
 
   const shell = sessionInfo?.shell ?? settings.terminal.shell;
   const cwd = sessionInfo?.cwd ?? null;
@@ -308,49 +337,51 @@ export function TerminalPanel({ visible }: TerminalPanelProps) {
       break;
   }
 
-  const headerExtras: ReactNode = visible ? (
-    <>
-      <span className="terminal-panel__shell">{shellLabel(shell)}</span>
-      {cwd ? (
-        <span className="terminal-panel__cwd" title={t("terminal.cwd", { path: cwd })}>
-          {cwd}
-        </span>
-      ) : (
-        <span className="terminal-panel__spacer" />
-      )}
-      <span
-        className={`terminal-panel__status terminal-panel__status--${status}`}
-        role="status"
-        aria-live="polite"
-      >
-        {statusMessage}
-      </span>
-      {running ? (
-        <button
-          type="button"
-          className="button button--compact terminal-panel__action"
-          onClick={() => void stopSession()}
-        >
-          {t("terminal.stop")}
-        </button>
-      ) : null}
-      {canRestart ? (
-        <button
-          type="button"
-          className="button button--compact terminal-panel__action"
-          onClick={startNewSession}
-        >
-          {t("terminal.new")}
-        </button>
-      ) : null}
-    </>
-  ) : null;
-
   return (
     <section className="terminal-panel" aria-label={t("terminal.title")} hidden={!visible}>
       <div className="panel-header terminal-panel__header">
-        <h2 className="panel-title">{t("terminal.title")}</h2>
-        {headerExtras}
+        <div className="terminal-panel__heading">
+          <h2 className="panel-title">{t("terminal.title")}</h2>
+          {visible && settings.terminal.showShell ? (
+            <span className="terminal-panel__shell">{shellLabel(shell)}</span>
+          ) : null}
+        </div>
+        {visible ? (
+          <div className="terminal-panel__controls">
+            {settings.terminal.showCwd && cwd ? (
+              <span className="terminal-panel__cwd" title={t("terminal.cwd", { path: cwd })}>
+                {cwd}
+              </span>
+            ) : null}
+            <span
+              className={`terminal-panel__status terminal-panel__status--${status}`}
+              role="status"
+              aria-live="polite"
+            >
+              {statusMessage}
+            </span>
+            <div className="terminal-panel__actions">
+              {running ? (
+                <button
+                  type="button"
+                  className="button button--compact terminal-panel__action"
+                  onClick={requestStop}
+                >
+                  {t("terminal.stop")}
+                </button>
+              ) : null}
+              {canRestart ? (
+                <button
+                  type="button"
+                  className="button button--compact terminal-panel__action"
+                  onClick={startNewSession}
+                >
+                  {t("terminal.new")}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </div>
       <div className="terminal-panel__body">
         {visible && errorMessage ? (
@@ -365,6 +396,34 @@ export function TerminalPanel({ visible }: TerminalPanelProps) {
           aria-label={t("terminal.sessionAria")}
         />
       </div>
+
+      <Modal
+        open={stopConfirmOpen}
+        title={t("terminal.confirmStop.title")}
+        closeLabel={t("common.close")}
+        onClose={() => setStopConfirmOpen(false)}
+        actions={
+          <>
+            <button
+              type="button"
+              className="button"
+              data-autofocus
+              onClick={() => setStopConfirmOpen(false)}
+            >
+              {t("files.dialog.cancel")}
+            </button>
+            <button
+              type="button"
+              className="button button--danger"
+              onClick={confirmStop}
+            >
+              {t("terminal.confirmStop.confirm")}
+            </button>
+          </>
+        }
+      >
+        <p>{t("terminal.confirmStop.message")}</p>
+      </Modal>
     </section>
   );
 }

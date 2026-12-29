@@ -162,6 +162,24 @@ pub async fn documents_pick_files(
     .await
 }
 
+/// Native single-file picker for an independent Diff side (File A/File B).
+/// Returns one short-lived grant; file contents are not read here.
+#[tauri::command]
+pub async fn documents_pick_single_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<GrantRef>, AppError> {
+    let files = files(&state);
+    run_blocking(move || {
+        let Some(picked) = app.dialog().file().blocking_pick_file() else {
+            return Ok(None);
+        };
+        let path = dialog_path(picked).ok_or_else(|| AppError::system(ErrorCode::DialogFailed))?;
+        files.add_grant_from_path(&path).map(Some)
+    })
+    .await
+}
+
 /// Native multi-file picker for compare sources; requires exactly two files.
 #[tauri::command]
 pub async fn documents_pick_for_compare(
@@ -306,6 +324,17 @@ pub async fn document_check_stamp(
 pub async fn document_close(doc_id: String, state: State<'_, AppState>) -> Result<(), AppError> {
     let files = files(&state);
     run_blocking(move || files.close_document(&doc_id)).await
+}
+
+/// Reads the current on-disk text of an open document for the Diff tool
+/// ("buffer vs disk"). Untitled documents have an empty disk side.
+#[tauri::command]
+pub async fn document_read_disk_text(
+    doc_id: String,
+    state: State<'_, AppState>,
+) -> Result<TextBlob, AppError> {
+    let files = files(&state);
+    run_blocking(move || files.read_document_disk_blob(&doc_id)).await
 }
 
 #[tauri::command]

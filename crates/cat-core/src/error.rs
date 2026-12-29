@@ -70,6 +70,20 @@ pub enum ErrorCode {
     InvalidTerminalSize,
     InvalidWorkingDirectory,
     TerminalIo,
+    GitNotAvailable,
+    GitNotRepository,
+    GitAuthRequired,
+    GitConflict,
+    GitNoUpstream,
+    GitInvalidPath,
+    GitInvalidRef,
+    GitTimeout,
+    GitCancelled,
+    GitCommandFailed,
+    GitIo,
+    DiffBinaryUnsupported,
+    DiffTooLarge,
+    DiffSourceNotFound,
 }
 
 /// Who is responsible for the failure and how the UI should present it.

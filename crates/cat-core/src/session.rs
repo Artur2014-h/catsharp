@@ -125,10 +125,88 @@ pub struct SessionSnapshot {
     pub sidebar_width: u16,
     #[serde(default)]
     pub active_pane_id: Option<String>,
+    #[serde(default = "default_active_tool")]
+    pub active_tool: String,
+    #[serde(default = "default_tool_states_json")]
+    pub tool_states_json: String,
 }
 
 fn default_sidebar_width() -> u16 {
     DEFAULT_SIDEBAR_WIDTH
+}
+
+const VALID_TOOL_IDS: &[&str] = &["explorer", "search", "terminal", "git", "diff", "outline"];
+/// Upper bound for the opaque per-tool UI state stored with the session.
+/// Tool state contains only view preferences (expanded folders, filters,
+/// active sub-tabs, scroll offsets) — never document contents or secrets.
+pub const MAX_TOOL_STATES_BYTES: usize = 128 * 1024;
+
+fn default_active_tool() -> String {
+    "explorer".to_owned()
+}
+
+fn default_tool_states_json() -> String {
+    "{}".to_owned()
+}
+
+fn sanitize_active_tool(value: &str) -> String {
+    if VALID_TOOL_IDS.contains(&value) {
+        value.to_owned()
+    } else {
+        default_active_tool()
+    }
+}
+
+fn sanitize_tool_states_json(raw: &str) -> String {
+    if raw.len() > MAX_TOOL_STATES_BYTES {
+        return default_tool_states_json();
+    }
+    match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(value) if value.is_object() => raw.to_owned(),
+        _ => default_tool_states_json(),
+    }
+}
+
+fn default_tool_states_value() -> serde_json::Value {
+    serde_json::Value::Object(serde_json::Map::new())
+}
+
+/// `ui_state.editor_layout_json` historically stored a bare `LayoutNode`. New
+/// sessions wrap it with the active Tool Views tab and opaque per-tool view
+/// state so existing schema v2 databases keep working without a migration;
+/// old bare layouts are accepted.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredLayoutEnvelope {
+    layout: LayoutNode,
+    #[serde(default = "default_active_tool")]
+    active_tool: String,
+    #[serde(default = "default_tool_states_value")]
+    tool_states: serde_json::Value,
+}
+
+fn parse_stored_layout(raw: &str) -> Option<(LayoutNode, String, String)> {
+    if let Ok(envelope) = serde_json::from_str::<StoredLayoutEnvelope>(raw) {
+        if validate_layout_tree(&envelope.layout).is_ok() {
+            let tool_states_json = if envelope.tool_states.is_object() {
+                serde_json::to_string(&envelope.tool_states)
+                    .unwrap_or_else(|_| default_tool_states_json())
+            } else {
+                default_tool_states_json()
+            };
+            return Some((
+                envelope.layout,
+                sanitize_active_tool(&envelope.active_tool),
+                tool_states_json,
+            ));
+        }
+    }
+    if let Ok(node) = serde_json::from_str::<LayoutNode>(raw) {
+        if validate_layout_tree(&node).is_ok() {
+            return Some((node, default_active_tool(), default_tool_states_json()));
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -155,6 +233,10 @@ pub struct SessionState {
     pub terminal_visible: bool,
     pub sidebar_width: u16,
     pub active_pane_id: Option<String>,
+    #[serde(default = "default_active_tool")]
+    pub active_tool: String,
+    #[serde(default = "default_tool_states_json")]
+    pub tool_states_json: String,
     pub documents: Vec<RestoredDocument>,
 }
 
@@ -632,13 +714,17 @@ impl SessionService {
         let raw_tabs = self.load_stored_tabs()?;
 
         let mut fallback_pane = false;
-        let layout = match serde_json::from_str::<LayoutNode>(&raw_layout) {
-            Ok(node) if validate_layout_tree(&node).is_ok() => node,
-            _ => {
+        let (layout, active_tool, tool_states_json) = match parse_stored_layout(&raw_layout) {
+            Some(parsed) => parsed,
+            None => {
                 fallback_pane = true;
-                LayoutNode::Pane {
-                    pane_id: "pane-1".to_owned(),
-                }
+                (
+                    LayoutNode::Pane {
+                        pane_id: "pane-1".to_owned(),
+                    },
+                    default_active_tool(),
+                    default_tool_states_json(),
+                )
             }
         };
         let mut pane_ids = Vec::new();
@@ -753,6 +839,8 @@ impl SessionService {
             terminal_visible,
             sidebar_width,
             active_pane_id,
+            active_tool,
+            tool_states_json: sanitize_tool_states_json(&tool_states_json),
             documents: documents_out,
         })
     }
@@ -775,7 +863,15 @@ impl SessionService {
         }
 
         let now = now_ms_string();
-        let layout_json = serde_json::to_string(&snapshot.layout).map_err(|error| {
+        let stored_tool_states =
+            serde_json::from_str::<serde_json::Value>(&snapshot.tool_states_json)
+                .unwrap_or_else(|_| serde_json::json!({}));
+        let stored_layout = StoredLayoutEnvelope {
+            layout: snapshot.layout.clone(),
+            active_tool: sanitize_active_tool(&snapshot.active_tool),
+            tool_states: stored_tool_states,
+        };
+        let layout_json = serde_json::to_string(&stored_layout).map_err(|error| {
             AppError::system_logged(
                 ErrorCode::SessionIo,
                 "failed to serialize session layout",
@@ -1554,6 +1650,15 @@ fn collect_layout_panes(node: &LayoutNode, out: &mut Vec<String>) {
 fn validate_session_snapshot(snapshot: &SessionSnapshot) -> Result<ValidatedSession, AppError> {
     if snapshot.tabs.len() > MAX_SESSION_TABS {
         return Err(session_invalid("too many tabs"));
+    }
+    if snapshot.tool_states_json.len() > MAX_TOOL_STATES_BYTES {
+        return Err(session_invalid("tool view state exceeds size limit"));
+    }
+    if !snapshot.tool_states_json.trim().is_empty() {
+        match serde_json::from_str::<serde_json::Value>(&snapshot.tool_states_json) {
+            Ok(value) if value.is_object() => {}
+            _ => return Err(session_invalid("tool view state must be a JSON object")),
+        }
     }
     let layout_panes = validate_layout_tree(&snapshot.layout)?;
     let layout_pane_set: HashSet<&str> = layout_panes.iter().map(String::as_str).collect();
@@ -2397,6 +2502,9 @@ mod tests {
             terminal_visible: true,
             sidebar_width: 333,
             active_pane_id: Some("pane-right".into()),
+            active_tool: "git".into(),
+            tool_states_json:
+                r#"{"git":{"tab":"history","filter":"src"},"diff":{"mode":"unified"}}"#.into(),
         };
         fixture
             .session
@@ -2422,6 +2530,11 @@ mod tests {
         assert_eq!(state.sidebar_width, 333);
         assert!(!state.sidebar_visible);
         assert!(state.terminal_visible);
+        assert_eq!(state.active_tool, "git");
+        let tool_states: serde_json::Value =
+            serde_json::from_str(&state.tool_states_json).expect("tool states json");
+        assert_eq!(tool_states["git"]["tab"], "history");
+        assert_eq!(tool_states["diff"]["mode"], "unified");
         assert_eq!(state.active_pane_id.as_deref(), Some("pane-right"));
         assert_eq!(state.panes.len(), 3);
         assert_eq!(state.tabs.len(), 3);
@@ -2481,6 +2594,8 @@ mod tests {
             terminal_visible: false,
             sidebar_width: 260,
             active_pane_id: Some("pane-1".into()),
+            active_tool: "explorer".into(),
+            tool_states_json: "{}".into(),
         };
         fixture.session.save_session(&valid).unwrap();
 
@@ -2535,6 +2650,8 @@ mod tests {
             terminal_visible: false,
             sidebar_width: 260,
             active_pane_id: Some("p".into()),
+            active_tool: "explorer".into(),
+            tool_states_json: "{}".into(),
         };
         assert_eq!(
             fixture
@@ -2564,13 +2681,39 @@ mod tests {
             terminal_visible: false,
             sidebar_width: 260,
             active_pane_id: Some("pane-1".into()),
+            active_tool: "explorer".into(),
+            tool_states_json: "{}".into(),
         };
         assert_eq!(
             fixture.session.save_session(&invalid_doc).unwrap_err().code,
             ErrorCode::SessionInvalid
         );
-        // The original valid session was left untouched.
-        assert_eq!(fixture.session.state().unwrap().tabs.len(), 1);
+        // Non-object tool state JSON is rejected, and unknown tool ids are
+        // sanitized to the default Explorer tab.
+        let mut invalid_tool_states = valid.clone();
+        invalid_tool_states.tool_states_json = "[1,2,3]".into();
+        assert_eq!(
+            fixture
+                .session
+                .save_session(&invalid_tool_states)
+                .unwrap_err()
+                .code,
+            ErrorCode::SessionInvalid
+        );
+        let mut sanitized_tool = valid.clone();
+        sanitized_tool.active_tool = "unknown-tool".into();
+        sanitized_tool.tool_states_json = r#"{"search":{"query":"x"}}"#.into();
+        fixture
+            .session
+            .save_session(&sanitized_tool)
+            .expect("save sanitized tool");
+        let state = fixture.session.state().unwrap();
+        assert_eq!(state.active_tool, "explorer");
+        let states: serde_json::Value = serde_json::from_str(&state.tool_states_json).unwrap();
+        assert_eq!(states["search"]["query"], "x");
+
+        // The original valid session documents were left untouched.
+        assert_eq!(state.tabs.len(), 1);
     }
 
     #[test]
@@ -2618,6 +2761,8 @@ mod tests {
                 terminal_visible: false,
                 sidebar_width: 260,
                 active_pane_id: Some("a".into()),
+                active_tool: "explorer".into(),
+                tool_states_json: "{}".into(),
             };
             let error = match validate_session_snapshot(&snapshot) {
                 Ok(_) => panic!("ratio {bad} must be rejected"),
@@ -2650,6 +2795,8 @@ mod tests {
             terminal_visible: false,
             sidebar_width: 260,
             active_pane_id: Some("a".into()),
+            active_tool: "explorer".into(),
+            tool_states_json: "{}".into(),
         };
         assert!(validate_session_snapshot(&valid).is_ok());
     }

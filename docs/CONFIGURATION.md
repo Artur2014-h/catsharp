@@ -2,7 +2,7 @@
 
 ## 1. Расположение и формат
 
-`%LOCALAPPDATA%\com.catsharp.desktop\settings.json` (через `app_local_data_dir()`), UTF-8 без BOM. Единственный владелец — `crates/cat-core/src/settings.rs`; frontend читает/меняет через `get_settings`/`set_settings`/импорт. Схема v1 реализована в Stage 2 (текущее состояние — Stage 1–7 / v0.7.0; схема v1 не менялась). UI меняет `interface.theme` и `interface.language` в модальном окне «Файл → Настройки…» (с hotfix v0.5.2 — горизонтальные разделы Language, Appearance, Editor, Session & Recovery, Terminal, Git; тема и язык перенесены из меню «Вид» в настройки), а также `editor.*`, `terminal.*`, `git.*`; пункты импорта/экспорта остаются в меню и окне. Поле `tabs.vertical` оставлено в схеме только как legacy-совместимость для старых файлов и игнорируется UI (вкладки всегда горизонтальные, hotfix v0.5.2). Остальные поля сохраняются и используются редактором (`editor.fontSize/tabSize/insertSpaces/wordWrap/lineNumbers/activeLine/autoIndent/bracketMatching/completion.enabled/delayMs`); `terminal.*` применяются с Stage 7 при открытии терминальной сессии (shell и cwd); `git.*` пока только сохраняется в модели/UI и будет применяться на Stage 8–9 (Tool Views + Git + Diff); `keybindings` сохраняется, но его применение не реализовано (см. §2). Схема настроек v1 не менялась.
+`%LOCALAPPDATA%\com.catsharp.desktop\settings.json` (через `app_local_data_dir()`), UTF-8 без BOM. Единственный владелец — `crates/cat-core/src/settings.rs`; frontend читает/меняет через `get_settings`/`set_settings`/импорт. Схема v1 реализована в Stage 2 и остаётся **v1** (текущее состояние — Stage 1–9+ / v0.9.0; новые поля 0.9.0 добавлены аддитивно в ту же схему v1, `schemaVersion` не менялся). UI меняет `interface.theme` и `interface.language` в модальном окне «Файл → Настройки…» (с hotfix v0.5.2 — горизонтальные разделы Language, Appearance, Editor, Session & Recovery, Terminal, Git; тема и язык перенесены из меню «Вид» в настройки), а также `editor.*`, `terminal.*`, `git.*`, `diff.*`, `toolViews.*`; пункты импорта/экспорта остаются в меню и окне. Новые поля 0.9.0 сгруппированы в существующих разделах окна без новой вкладки: Diff — в Editor, Tool Views — в Session & Recovery, новые поля Terminal и Git — в одноимённых разделах; подписи, описания и значения по умолчанию локализованы RU/EN. Поле `tabs.vertical` оставлено в схеме только как legacy-совместимость для старых файлов и игнорируется UI (вкладки всегда горизонтальные, hotfix v0.5.2). Остальные поля сохраняются и используются редактором (`editor.fontSize/tabSize/insertSpaces/wordWrap/lineNumbers/activeLine/autoIndent/bracketMatching/completion.enabled/delayMs`); `terminal.*` применяются при открытии терминальной сессии (shell и cwd) и в UI терминала (остальные поля); `git.*` применяются (`GitService` читает `git.executablePath` при probe и каждой Git-операции, `GitTool` — новые настройки поведения); `diff.*` и `toolViews.*` — с 0.9.0 (см. §6); `keybindings` сохраняется, но его применение не реализовано (см. §2).
 
 Значения по умолчанию ниже — **технические defaults**, если Q явно не устанавливает иное. Q-17 не задаёт значение autosave по умолчанию: временно, до решения пользователя, `autosave.enabled=false` (безопасный режим без неожиданной записи на диск). Это открытый вопрос, а не утверждённое требование.
 
@@ -23,11 +23,41 @@
     "autosave": { "enabled": false, "intervalSeconds": 30 }
   },
   "tabs": { "vertical": false },
-  "terminal": { "shell": "powershell", "workingDirectory": null },
-  "git": { "executablePath": null },
+  "terminal": {
+    "shell": "powershell",
+    "workingDirectory": null,
+    "autoResize": true,
+    "showShell": true,
+    "showCwd": true,
+    "confirmStop": true
+  },
+  "git": {
+    "executablePath": null,
+    "autoRefresh": true,
+    "refreshIntervalSeconds": 10,
+    "showUntracked": true,
+    "showBranchDetails": true,
+    "confirmDestructive": true,
+    "autoRefreshAfterOperations": true
+  },
+  "toolViews": {
+    "rememberActiveTool": true,
+    "preserveState": true,
+    "preservePanelWidth": true
+  },
+  "diff": {
+    "defaultViewMode": "split",
+    "ignoreWhitespace": false,
+    "syncScroll": true,
+    "showLineNumbers": true,
+    "showIntraline": true,
+    "autoRefresh": true
+  },
   "keybindings": {}
 }
 ```
+
+Те же значения по умолчанию заданы в `DEFAULT_SETTINGS` (`src/stores/settings.tsx`) и зеркалируют `Settings::default()` в `crates/cat-core/src/settings.rs`; тест `settings.rs` сверяет дефолты с этим документом.
 
 | Поле | Тип/ограничения | Смысл |
 |---|---|---|
@@ -48,7 +78,26 @@
 | `tabs.vertical` | bool | Legacy-поле для совместимости старых `settings.json`; игнорируется, вкладки всегда горизонтальные (Q-21 обновлён hotfix v0.5.2) |
 | `terminal.shell` | `powershell \| cmd` | Shell терминала (Q-10); путь не настраивается |
 | `terminal.workingDirectory` | непустая строка ≤ 1024 символов \| null | null → workspace или домашний каталог; при открытии терминала (Stage 7) путь должен быть абсолютным, существующим каталогом и не reparse point, иначе `INVALID_WORKING_DIRECTORY` |
-| `git.executablePath` | непустая строка ≤ 1024 символов \| null | null → `git` из PATH; абсолютный путь и `.exe` проверяются при работе с Git (Planned — Stage 8–9) |
+| `terminal.autoResize` | bool, default `true` | Автоматическая подгонка xterm/FitAddon и `terminal_resize` при изменении окна/панели. При `false` автоматический fit/resize не выполняется; начальный размер при `terminal_open` всё равно запрашивается |
+| `terminal.showShell` | bool, default `true` | Показывать бейдж shell (PowerShell/CMD) в адаптивном заголовке панели терминала |
+| `terminal.showCwd` | bool, default `true` | Показывать cwd в заголовке панели терминала (длинный путь обрезается с многоточием) |
+| `terminal.confirmStop` | bool, default `true` | При `true` кнопка Stop открывает локализованное модальное подтверждение остановки; при `false` остановка выполняется сразу |
+| `git.executablePath` | непустая строка ≤ 1024 символов \| null | null → `git.exe` ищется в `PATH`; при работе с Git (Stage 8–9) значение обязано быть абсолютным путём к существующему файлу `.exe`, иначе `git_probe` возвращает `available=false, reason="invalid_executable"`, а операции — `GIT_NOT_AVAILABLE`. Лексическая проверка `settings.rs` (непустота/длина) не менялась |
+| `git.autoRefresh` | bool, default `true` | Периодическое локальное обновление статуса, пока инструмент Git активен и репозиторий готов; список веток обновляется периодически только при открытой вкладке Branches; сетевых запросов никогда не делает |
+| `git.refreshIntervalSeconds` | целое 3–3600, default `10` | Интервал периодического локального обновления Git; вне диапазона → `SETTINGS_INVALID` |
+| `git.showUntracked` | bool, default `true` | При `false` untracked-файлы скрываются из групп, счётчиков, действий (Stage all/Discard all и т.п.) и выбора файла |
+| `git.showBranchDetails` | bool, default `true` | При `false` скрываются текст upstream и индикатор ahead/behind |
+| `git.confirmDestructive` | bool, default `true` | При `true` discard и удаление ветки требуют подтверждения; при `false` соответствующая Git-команда выполняется сразу без модального окна (явная обработка ошибок сохраняется) |
+| `git.autoRefreshAfterOperations` | bool, default `true` | Управляет дополнительными перезагрузками после commit/переключения ветки/сетевых действий; сетевые операции (`push`/`pull`/`fetch`) никогда не выполняются автоматически |
+| `toolViews.rememberActiveTool` | bool, default `true` | При `true` активный инструмент Tool Views восстанавливается из сессии; при `false` восстанавливается `explorer` и в сессию сохраняется `explorer` |
+| `toolViews.preserveState` | bool, default `true` | При `true` view-состояние инструментов восстанавливается/сохраняется в существующем envelope; при `false` восстанавливается пустое состояние и сохраняется `"{}"` |
+| `toolViews.preservePanelWidth` | bool, default `true` | При `true` ширина панели инструментов восстанавливается/сохраняется; при `false` восстанавливается и сохраняется ширина по умолчанию 260 |
+| `diff.defaultViewMode` | `split \| unified`, default `split` | Режим Diff по умолчанию для новых сравнений без восстановленного view-состояния |
+| `diff.ignoreWhitespace` | bool, default `false` | «Игнорировать пробелы» по умолчанию для новых сравнений без восстановленного view-состояния |
+| `diff.syncScroll` | bool, default `true` | В Side-by-Side две независимые области прокрутки синхронизируются при `true`; при `false` прокручиваются независимо. Применяется к открытому Diff сразу (live) |
+| `diff.showLineNumbers` | bool, default `true` | Показывать номера строк в Diff; применяется live |
+| `diff.showIntraline` | bool, default `true` | Показывать intraline-подсветку изменений; применяется live |
+| `diff.autoRefresh` | bool, default `true` | Разрешает debounced повторный diff (350 мс) для источников buffer/buffer-disk при изменении документов; Git/дисковые источники обновляются при активации/кнопкой/повторным выбором |
 | `keybindings` | объект `commandId → chord` | Переопределения основных команд (Q-22) |
 
 Панели, дерево, вкладки, split-дерево, активные вкладки и геометрия окна — не настройки, а состояние сессии в SQLite (Q-41). Ширина левой боковой панели (hotfix v0.3.1) также не входит в `settings.json`; с Stage 5 она персистентно сохраняется в SQLite `ui_state.sidebar_width` вместе с видимостью панелей, активной областью и раскладкой.
@@ -62,12 +111,12 @@
 
 ## 3. Валидация, совместимость, повреждение
 
-- Файл > 1 МиБ, невалидный JSON, неизвестные поля, неверные типы/диапазоны/chord'ы → `SETTINGS_INVALID`/`SETTINGS_SCHEMA_UNSUPPORTED`. `schemaVersion` отсутствует → считается v1 только при точном совпадении структуры; иначе ошибка.
+- Файл > 1 МиБ, невалидный JSON, неизвестные поля, неверные типы/диапазоны/chord'ы → `SETTINGS_INVALID`/`SETTINGS_SCHEMA_UNSUPPORTED`. `schemaVersion` отсутствует → считается v1 только при точном совпадении структуры; иначе ошибка. **Совместимость v1 (0.9.0, аддитивно):** новые верхнеуровневые секции `toolViews` и `diff` и новые поля `terminal.{autoResize,showShell,showCwd,confirmStop}` / `git.{autoRefresh,refreshIntervalSeconds,showUntracked,showBranchDetails,confirmDestructive,autoRefreshAfterOperations}` добавлены в схему v1 без изменения `schemaVersion`. Rust-парсер перед строгим serde-разбором заполняет отсутствующие новые секции/поля значениями по умолчанию (`fill_v1_defaults`), поэтому старые v1-файлы загружаются без миграции; запись/чтение JSON остаются строгими (`deny_unknown_fields`), неизвестные поля и неверные типы по-прежнему отклоняются. `git.refreshIntervalSeconds` валидируется в диапазоне 3..=3600.
 - **Повреждённый `settings.json` при старте:** файл не перезаписывается. Backend загружает дефолты в память, помечает состояние `settingsError`, `bootstrap` возвращает `settingsError` и `settingsPath`; UI показывает модальный диалог с путём к файлу и локализованным сообщением (строка UI ссылается на журнал; файловое логирование появится в Planned — Stage 12). Сохранение настроек из UI (или импорт) в этом состоянии заменяет файл только после явного действия пользователя; оригинал остаётся на диске до этого момента.
 - **`schemaVersion > CURRENT`:** файл не изменяется; ограниченный режим с дефолтами, запись настроек запрещена до обновления приложения/решения пользователя (`SETTINGS_SCHEMA_UNSUPPORTED`; `set_settings`/`import_settings` проверяют существующий файл).
-- **Старая версия:** миграции `vN→vN+1` в памяти, затем валидация; запись в новом формате атомарна (temp в том же каталоге → replace). Реализация Stage 5: отсутствующий `schemaVersion` или `schemaVersion: 0` принимается как v1 только при точном совпадении структуры (strict `deny_unknown_fields` + validate), иначе `SETTINGS_INVALID`; миграция выполняется в памяти. При ошибке миграции действует поведение повреждённого файла.
+- **Старая версия:** миграции `vN→vN+1` в памяти, затем валидация; запись в новом формате атомарна (temp в том же каталоге → replace). Реализация Stage 5: отсутствующий `schemaVersion` или `schemaVersion: 0` принимается как v1 только при совпадении структуры (strict `deny_unknown_fields` + validate), иначе `SETTINGS_INVALID`; миграция выполняется в памяти. С 0.9.0 для любых v1/legacy-v1 файлов перед строгим serde-разбором `fill_v1_defaults` добавляет отсутствующие новые секции/поля (`toolViews`, `diff`, новые поля `terminal`/`git`) со значениями по умолчанию; неизвестные поля по-прежнему вызывают `SETTINGS_INVALID`. При ошибке миграции действует поведение повреждённого файла.
 - Запись: уникальный temp-файл в том же каталоге + `FlushFileBuffers` (`sync_all`) + атомарная замена; ошибка → `SETTINGS_IO`, старый файл цел. Размер файла/импорта ограничен 1 МиБ.
-- Изменения применяются после Save в окне настроек: состояние обновляется оптимистично до завершения записи файла; `useResolvedTheme`/i18n применяют тему и язык без перезапуска; настройки редактора и автозагрузка/интервал автосохранения перезапускают соответствующие эффекты/таймер. `terminal.*` применяются при открытии терминальной сессии (Stage 7); уже запущенная сессия сохраняет прежние shell/cwd до завершения/перезапуска; `git.*` сохраняется в модели и будет применяться на Stage 8–9. `keybindings` не пересобирают keymap/window listener (не реализовано; см. §2).
+- Изменения применяются после Save в окне настроек: состояние обновляется оптимистично до завершения записи файла; `useResolvedTheme`/i18n применяют тему и язык без перезапуска; настройки редактора и автозагрузка/интервал автосохранения перезапускают соответствующие эффекты/таймер. `terminal.shell`/`workingDirectory` применяются при открытии терминальной сессии (Stage 7); уже запущенная сессия сохраняет прежние shell/cwd до завершения/перезапуска. `terminal.showShell`/`showCwd`/`confirmStop` читаются при рендере/действии и применяются к открытой панели; `terminal.autoResize` читается при resize/показе/повторе fit. `git.executablePath` перечитывается из `settings.json` при probe и каждой Git-операции (Stage 8–9), уже открытая панель Git обновляется по кнопке «Обновить»/при следующей активации. Новые `git.*` читаются `GitTool` при рендере/действиях/таймере; `diff.showLineNumbers`/`showIntraline`/`syncScroll` применяются к открытому Diff live, `diff.defaultViewMode`/`ignoreWhitespace` — значения по умолчанию для новых сравнений без восстановленного view-состояния; `diff.autoRefresh` включает/выключает debounced-обновление buffer/disk-источников. `toolViews.*` читаются при bootstrap/сохранении сессии (см. §6). `keybindings` не пересобирают keymap/window listener (не реализовано; см. §2).
 
 ## 4. Импорт/экспорт JSON (Q-28)
 
@@ -88,4 +137,7 @@
 
 - Сохранение документа и черновики не зависят от `autosave.enabled`: ручное сохранение доступно всегда, журнал черновиков ведётся для dirty-документов всегда (это механизм восстановления Q-18, а не автосохранение в файл).
 - Автосохранение (при включении) пишет только документы с путём, только если штамп не изменился; untitled остаётся в черновике; конфликт приостанавливает автосохранение этого документа до решения пользователя. Реализация Stage 5: таймер в `DocumentsProvider` использует `editor.autosave.enabled/intervalSeconds` (минимум 5 с), пропускает untitled/read-only/файлы без штампа и документы с активной конфликтной паузой; при `DOCUMENT_CHANGED_ON_DISK` показывает локализованное предупреждение и не повторяет автосохранение до ручного сохранения/перечитывания. Успешное автосохранение не показывает toast.
-- `terminal.shell` и `terminal.workingDirectory` применяются при открытии терминала (Stage 7); уже запущенная сессия сохраняет прежние shell/cwd до завершения/перезапуска. `git.*` в Stage 1–7 не влияет на поведение (Stage 8–9); `keybindings` не применяются (см. §2).
+- `terminal.shell` и `terminal.workingDirectory` применяются при открытии терминала (Stage 7); уже запущенная сессия сохраняет прежние shell/cwd до завершения/перезапуска. `git.executablePath` применяется в `GitService` (Stage 8–9): при некорректном значении Git недоступен (`git_probe.reason="invalid_executable"` / `GIT_NOT_AVAILABLE`); активная панель Git читает настройку заново при probe/операциях. `keybindings` не применяются (см. §2).
+- **Поведение `toolViews.*` (0.9.0):** настройки читаются при bootstrap и при сохранении сессии. `rememberActiveTool=false` → при восстановлении активен `explorer`, и в `activeTool` сессии сохраняется `explorer`; `preserveState=false` → view-состояние инструментов при восстановлении пустое (`{}`) и в `toolStatesJson` сохраняется `"{}"`; `preservePanelWidth=false` → ширина панели при восстановлении 260 и в `sidebarWidth` сохраняется 260. Отдельной второй системы хранения нет: используются существующие поля сессии/`toolStatesJson` в envelope `editor_layout_json` (SQLite schema v2 без миграции).
+- **Поведение `diff.*` (0.9.0):** `defaultViewMode` и `ignoreWhitespace` действуют как значения по умолчанию для новых сравнений, если для Diff нет восстановленного view-состояния (после загрузки настроек и до первого действия пользователя); восстановленные `mode`/`ignoreWhitespace` из сессии имеют приоритет. `showLineNumbers`, `showIntraline`, `syncScroll` применяются к уже открытому Diff сразу. `syncScroll=true` синхронизирует две независимые области прокрутки Side-by-Side; `false` оставляет их независимыми. `autoRefresh` разрешает debounced (350 мс) пересчёт только для источников двух буферов и буфер/диск при изменении документов; Git/дисковые источники и файлы через grants обновляются при активации инструмента, кнопкой «Обновить»/повторным выбором. Метки файлов Diff сохраняются в view-состоянии, содержимое файлов не сохраняется — после перезапуска требуется повторный выбор обоих файлов.
+- **Поведение `git.*` (0.9.0):** при `autoRefresh=true` и активном инструменте Git с готовым репозиторием выполняется периодическое **локальное** обновление статуса (`git_status`) с интервалом `refreshIntervalSeconds` (3–3600 с); список веток периодически обновляется только если активна вкладка Branches; сетевые операции при этом никогда не выполняются. `showUntracked=false` скрывает untracked-файлы из групп, счётчиков, действий и выбора. `showBranchDetails=false` скрывает upstream-текст и ahead/behind. `confirmDestructive=false` выполняет discard и удаление ветки сразу без модального подтверждения, но через существующие Git-команды с явной обработкой ошибок. `autoRefreshAfterOperations` управляет дополнительными перезагрузками после commit/переключения ветки/сетевых действий; push/pull/fetch всегда запускаются только по явному действию пользователя. `terminal.confirmStop=true` показывает локализованное модальное подтверждение Stop; при `false` Stop завершает сессию сразу. `terminal.autoResize=false` отключает автоматический fit/`terminal_resize` при изменении окна/панели, но начальный размер при `terminal_open` запрашивается.

@@ -6,6 +6,7 @@ use cat_core::close::CloseCoordinator;
 use cat_core::db::Database;
 use cat_core::error::{AppError, ErrorCode};
 use cat_core::files::FileService;
+use cat_core::git::GitService;
 use cat_core::search::SearchService;
 use cat_core::session::SessionService;
 use cat_core::settings::{SettingsStore, SETTINGS_FILE_NAME};
@@ -23,6 +24,7 @@ pub struct AppState {
     pub settings: Arc<SettingsStore>,
     pub files: Arc<FileService>,
     pub search: Arc<SearchService>,
+    pub git: Arc<GitService>,
     pub terminal: Arc<TerminalService>,
     pub session: Arc<SessionService>,
     pub window_state: Arc<WindowStateStore>,
@@ -66,6 +68,7 @@ impl AppState {
         let settings = Arc::new(SettingsStore::new(data_dir.join(SETTINGS_FILE_NAME)));
         let files = Arc::new(FileService::new());
         let search = Arc::new(SearchService::new());
+        let git = Arc::new(GitService::new(Arc::clone(&files), Arc::clone(&settings)));
         let terminal = Arc::new(TerminalService::new());
         let session = Arc::new(SessionService::new(
             Arc::clone(&db),
@@ -85,6 +88,7 @@ impl AppState {
             settings,
             files,
             search,
+            git,
             terminal,
             session,
             window_state,

@@ -79,6 +79,11 @@ export const commands = {
 	 * contents are not read here.
 	 */
 	documentsPickFiles: (options?: InvokeOptions) => __TAURI_INVOKE<GrantRef[]>("documents_pick_files", undefined, options),
+	/**
+	 * Native single-file picker for an independent Diff side (File A/File B).
+	 * Returns one short-lived grant; file contents are not read here.
+	 */
+	documentsPickSingleFile: (options?: InvokeOptions) => __TAURI_INVOKE<GrantRef | null>("documents_pick_single_file", undefined, options),
 	/** Native multi-file picker for compare sources; requires exactly two files. */
 	documentsPickForCompare: (options?: InvokeOptions) => __TAURI_INVOKE<[GrantRef, GrantRef] | null>("documents_pick_for_compare", undefined, options),
 	/**
@@ -98,6 +103,11 @@ export const commands = {
 	documentSaveAs: (req: SaveAsRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SavedDocument | null>("document_save_as", { req }, options),
 	documentCheckStamp: (docId: string, options?: InvokeOptions) => __TAURI_INVOKE<StampStatus>("document_check_stamp", { docId }, options),
 	documentClose: (docId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("document_close", { docId }, options),
+	/**
+	 * Reads the current on-disk text of an open document for the Diff tool
+	 * ("buffer vs disk"). Untitled documents have an empty disk side.
+	 */
+	documentReadDiskText: (docId: string, options?: InvokeOptions) => __TAURI_INVOKE<TextBlob>("document_read_disk_text", { docId }, options),
 	grantReadText: (grantId: string, options?: InvokeOptions) => __TAURI_INVOKE<TextBlob>("grant_read_text", { grantId }, options),
 	/**
 	 * Formats document text with the allowlisted external tool for `languageId`.
@@ -107,6 +117,30 @@ export const commands = {
 	 * by the renderer. The command never writes the user's file or project config.
 	 */
 	formatDocument: (req: FormatRequest, options?: InvokeOptions) => __TAURI_INVOKE<FormatResult>("format_document", { req }, options),
+	/** Computes a read-only line diff for two decoded text blobs. */
+	diffTexts: (req: DiffTextRequest, options?: InvokeOptions) => __TAURI_INVOKE<DiffResult_Serialize>("diff_texts", { req }, options),
+	/** Detects Git availability, version, repository root and current branch. */
+	gitProbe: (options?: InvokeOptions) => __TAURI_INVOKE<GitProbe_Serialize>("git_probe", undefined, options),
+	gitStatus: (options?: InvokeOptions) => __TAURI_INVOKE<GitStatus_Serialize>("git_status", undefined, options),
+	gitBranches: (options?: InvokeOptions) => __TAURI_INVOKE<GitBranches_Serialize>("git_branches", undefined, options),
+	gitStage: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<GitStatus_Serialize>("git_stage", { paths }, options),
+	gitUnstage: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<GitStatus_Serialize>("git_unstage", { paths }, options),
+	gitDiscard: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<GitStatus_Serialize>("git_discard", { paths }, options),
+	gitCommit: (message: string, options?: InvokeOptions) => __TAURI_INVOKE<GitCommitResult_Serialize>("git_commit", { message }, options),
+	gitBranchCreate: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<GitBranches_Serialize>("git_branch_create", { name }, options),
+	gitBranchDelete: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<GitBranches_Serialize>("git_branch_delete", { name }, options),
+	gitCheckout: (branch: string, options?: InvokeOptions) => __TAURI_INVOKE<GitStatus_Serialize>("git_checkout", { branch }, options),
+	gitRemotes: (options?: InvokeOptions) => __TAURI_INVOKE<GitRemote[]>("git_remotes", undefined, options),
+	gitFetch: (options?: InvokeOptions) => __TAURI_INVOKE<GitOperationResult>("git_fetch", undefined, options),
+	gitPull: (options?: InvokeOptions) => __TAURI_INVOKE<GitOperationResult>("git_pull", undefined, options),
+	gitPush: (options?: InvokeOptions) => __TAURI_INVOKE<GitOperationResult>("git_push", undefined, options),
+	/** Requests cooperative cancellation of the active Git command. */
+	gitCancel: (options?: InvokeOptions) => __TAURI_INVOKE<null>("git_cancel", undefined, options),
+	gitHistory: (limit: number, beforeHash: string | null, options?: InvokeOptions) => __TAURI_INVOKE<HistoryPage_Serialize>("git_history", { limit, beforeHash }, options),
+	gitCommitFiles: (hash: string, options?: InvokeOptions) => __TAURI_INVOKE<GitChangedFile_Serialize[]>("git_commit_files", { hash }, options),
+	gitWorktreeDiff: (path: string, scope: GitDiffScope, options?: InvokeOptions) => __TAURI_INVOKE<DiffPair_Serialize>("git_worktree_diff", { path, scope }, options),
+	gitCommitDiff: (hash: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<DiffPair_Serialize>("git_commit_diff", { hash, path }, options),
+	gitCompareCommits: (leftHash: string, rightHash: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<DiffPair_Serialize>("git_compare_commits", { leftHash, rightHash, path }, options),
 };
 
 /** Built-in Tauri events */
@@ -194,10 +228,104 @@ export type Bootstrap_Serialize = {
 	settingsPath: string,
 };
 
+export type BranchInfo = BranchInfo_Serialize | BranchInfo_Deserialize;
+
+export type BranchInfo_Deserialize = {
+	name: string,
+	isCurrent: boolean,
+	upstream?: string | null,
+};
+
+export type BranchInfo_Serialize = {
+	name: string,
+	isCurrent: boolean,
+	upstream: string | null,
+};
+
 export type CompletionSettings = {
 	enabled: boolean,
 	delayMs: number,
 };
+
+export type DiffPair = DiffPair_Serialize | DiffPair_Deserialize;
+
+export type DiffPair_Deserialize = {
+	left?: TextBlob | null,
+	right?: TextBlob | null,
+};
+
+export type DiffPair_Serialize = {
+	left: TextBlob | null,
+	right: TextBlob | null,
+};
+
+export type DiffResult = DiffResult_Serialize | DiffResult_Deserialize;
+
+export type DiffResult_Deserialize = {
+	leftLabel: string,
+	rightLabel: string,
+	rows: DiffRow_Deserialize[],
+	stats: DiffStats,
+	large: boolean,
+};
+
+export type DiffResult_Serialize = {
+	leftLabel: string,
+	rightLabel: string,
+	rows: DiffRow_Serialize[],
+	stats: DiffStats,
+	large: boolean,
+};
+
+export type DiffRow = DiffRow_Serialize | DiffRow_Deserialize;
+
+export type DiffRowKind = "equal" | "add" | "delete" | "change";
+
+export type DiffRow_Deserialize = {
+	kind: DiffRowKind,
+	oldLine?: number | null,
+	newLine?: number | null,
+	/**  Present for equal/delete/change rows. */
+	oldText?: string | null,
+	/**  Present for add/change rows. */
+	newText?: string | null,
+};
+
+export type DiffRow_Serialize = {
+	kind: DiffRowKind,
+	oldLine: number | null,
+	newLine: number | null,
+	/**  Present for equal/delete/change rows. */
+	oldText: string | null,
+	/**  Present for add/change rows. */
+	newText: string | null,
+};
+
+export type DiffSettings = {
+	defaultViewMode: DiffViewMode,
+	ignoreWhitespace: boolean,
+	syncScroll: boolean,
+	showLineNumbers: boolean,
+	showIntraline: boolean,
+	autoRefresh: boolean,
+};
+
+export type DiffStats = {
+	additions: number,
+	deletions: number,
+	/**  Number of contiguous changed blocks (used for next/previous navigation). */
+	changes: number,
+	unchanged: number,
+};
+
+export type DiffTextRequest = {
+	leftLabel: string,
+	rightLabel: string,
+	leftText: string,
+	rightText: string,
+};
+
+export type DiffViewMode = "split" | "unified";
 
 export type DirListing = {
 	entries: FsEntry[],
@@ -281,7 +409,7 @@ export type EditorSettings = {
  *  TypeScript bindings. The catalogue grows together with the modules; the
  *  Stage 2 subset covers persistence, settings and window state.
  */
-export type ErrorCode = "INTERNAL" | "INVALID_ARGUMENT" | "DB_ERROR" | "DB_SCHEMA_UNSUPPORTED" | "DB_CORRUPT" | "SETTINGS_INVALID" | "SETTINGS_SCHEMA_UNSUPPORTED" | "SETTINGS_IO" | "NO_WORKSPACE" | "DIALOG_FAILED" | "FILE_IDENTITY_CHANGED" | "INVALID_PATH" | "INVALID_NAME" | "PATH_OUTSIDE_SCOPE" | "NOT_FOUND" | "ALREADY_EXISTS" | "IS_DIRECTORY" | "NOT_A_DIRECTORY" | "REPARSE_POINT_UNSUPPORTED" | "FILE_TOO_LARGE" | "BINARY_FILE" | "UNSUPPORTED_ENCODING" | "DOCUMENT_CHANGED_ON_DISK" | "DOCUMENT_LOCKED" | "ACCESS_DENIED" | "FS_IO" | "TRASH_FAILED" | "CROSS_VOLUME_UNSUPPORTED" | "DOCUMENT_NOT_FOUND" | "GRANT_NOT_FOUND" | "GRANT_CONSUMED" | "DOCUMENT_IO" | "FORMATTER_NOT_FOUND" | "FORMATTER_FAILED" | "FORMATTER_TIMEOUT" | "FORMATTER_CANCELLED" | "FORMATTER_OUTPUT_TOO_LARGE" | "FORMATTER_OUTPUT_INVALID" | "PROCESS_SPAWN_FAILED" | "PROCESS_OUTPUT_LIMIT" | "PROCESS_TIMEOUT" | "PROCESS_CANCELLED" | "SESSION_INVALID" | "SESSION_IO" | "DRAFT_NOT_FOUND" | "DRAFT_GENERATION_STALE" | "DRAFT_SEQUENCE_GAP" | "DRAFT_CORRUPT" | "DRAFT_IO" | "SEARCH_INVALID_REGEX" | "SEARCH_NOT_FOUND" | "SEARCH_IO" | "TERMINAL_ALREADY_OPEN" | "TERMINAL_NOT_FOUND" | "TERMINAL_SPAWN_FAILED" | "INVALID_TERMINAL_SIZE" | "INVALID_WORKING_DIRECTORY" | "TERMINAL_IO";
+export type ErrorCode = "INTERNAL" | "INVALID_ARGUMENT" | "DB_ERROR" | "DB_SCHEMA_UNSUPPORTED" | "DB_CORRUPT" | "SETTINGS_INVALID" | "SETTINGS_SCHEMA_UNSUPPORTED" | "SETTINGS_IO" | "NO_WORKSPACE" | "DIALOG_FAILED" | "FILE_IDENTITY_CHANGED" | "INVALID_PATH" | "INVALID_NAME" | "PATH_OUTSIDE_SCOPE" | "NOT_FOUND" | "ALREADY_EXISTS" | "IS_DIRECTORY" | "NOT_A_DIRECTORY" | "REPARSE_POINT_UNSUPPORTED" | "FILE_TOO_LARGE" | "BINARY_FILE" | "UNSUPPORTED_ENCODING" | "DOCUMENT_CHANGED_ON_DISK" | "DOCUMENT_LOCKED" | "ACCESS_DENIED" | "FS_IO" | "TRASH_FAILED" | "CROSS_VOLUME_UNSUPPORTED" | "DOCUMENT_NOT_FOUND" | "GRANT_NOT_FOUND" | "GRANT_CONSUMED" | "DOCUMENT_IO" | "FORMATTER_NOT_FOUND" | "FORMATTER_FAILED" | "FORMATTER_TIMEOUT" | "FORMATTER_CANCELLED" | "FORMATTER_OUTPUT_TOO_LARGE" | "FORMATTER_OUTPUT_INVALID" | "PROCESS_SPAWN_FAILED" | "PROCESS_OUTPUT_LIMIT" | "PROCESS_TIMEOUT" | "PROCESS_CANCELLED" | "SESSION_INVALID" | "SESSION_IO" | "DRAFT_NOT_FOUND" | "DRAFT_GENERATION_STALE" | "DRAFT_SEQUENCE_GAP" | "DRAFT_CORRUPT" | "DRAFT_IO" | "SEARCH_INVALID_REGEX" | "SEARCH_NOT_FOUND" | "SEARCH_IO" | "TERMINAL_ALREADY_OPEN" | "TERMINAL_NOT_FOUND" | "TERMINAL_SPAWN_FAILED" | "INVALID_TERMINAL_SIZE" | "INVALID_WORKING_DIRECTORY" | "TERMINAL_IO" | "GIT_NOT_AVAILABLE" | "GIT_NOT_REPOSITORY" | "GIT_AUTH_REQUIRED" | "GIT_CONFLICT" | "GIT_NO_UPSTREAM" | "GIT_INVALID_PATH" | "GIT_INVALID_REF" | "GIT_TIMEOUT" | "GIT_CANCELLED" | "GIT_COMMAND_FAILED" | "GIT_IO" | "DIFF_BINARY_UNSUPPORTED" | "DIFF_TOO_LARGE" | "DIFF_SOURCE_NOT_FOUND";
 
 /**  Who is responsible for the failure and how the UI should present it. */
 export type ErrorKind = 
@@ -339,19 +467,172 @@ export type FsEntry = {
 
 export type FsEntryKind = "file" | "dir" | "reparse";
 
+export type GitBranches = GitBranches_Serialize | GitBranches_Deserialize;
+
+export type GitBranches_Deserialize = {
+	current?: string | null,
+	local: BranchInfo_Deserialize[],
+	remote: BranchInfo_Deserialize[],
+};
+
+export type GitBranches_Serialize = {
+	current: string | null,
+	local: BranchInfo_Serialize[],
+	remote: BranchInfo_Serialize[],
+};
+
+export type GitChangedFile = GitChangedFile_Serialize | GitChangedFile_Deserialize;
+
+export type GitChangedFile_Deserialize = {
+	path: string,
+	origPath?: string | null,
+	status: string,
+};
+
+export type GitChangedFile_Serialize = {
+	path: string,
+	origPath: string | null,
+	status: string,
+};
+
+export type GitCommit = {
+	hash: string,
+	shortHash: string,
+	authorName: string,
+	authorEmail: string,
+	date: string,
+	subject: string,
+	body: string,
+};
+
+export type GitCommitResult = GitCommitResult_Serialize | GitCommitResult_Deserialize;
+
+export type GitCommitResult_Deserialize = {
+	commitHash: string,
+	status: GitStatus_Deserialize,
+};
+
+export type GitCommitResult_Serialize = {
+	commitHash: string,
+	status: GitStatus_Serialize,
+};
+
+export type GitDiffScope = "working" | "staged" | "head";
+
+export type GitFileStatus = GitFileStatus_Serialize | GitFileStatus_Deserialize;
+
+export type GitFileStatus_Deserialize = {
+	path: string,
+	origPath?: string | null,
+	indexStatus: string,
+	worktreeStatus: string,
+	staged: boolean,
+	unstaged: boolean,
+	untracked: boolean,
+	conflicted: boolean,
+};
+
+export type GitFileStatus_Serialize = {
+	path: string,
+	origPath: string | null,
+	indexStatus: string,
+	worktreeStatus: string,
+	staged: boolean,
+	unstaged: boolean,
+	untracked: boolean,
+	conflicted: boolean,
+};
+
+export type GitOperationResult = {
+	status: GitOperationStatus,
+	summary: string,
+};
+
+export type GitOperationStatus = "ok" | "conflict";
+
+export type GitProbe = GitProbe_Serialize | GitProbe_Deserialize;
+
+export type GitProbeReason = "no_workspace" | "not_found" | "invalid_executable" | "not_repository";
+
+export type GitProbe_Deserialize = {
+	available: boolean,
+	version?: string | null,
+	repoRoot?: string | null,
+	branch?: string | null,
+	reason?: GitProbeReason | null,
+};
+
+export type GitProbe_Serialize = {
+	available: boolean,
+	version: string | null,
+	repoRoot: string | null,
+	branch: string | null,
+	reason: GitProbeReason | null,
+};
+
+export type GitRemote = {
+	name: string,
+	fetchUrl: string,
+	pushUrl: string,
+};
+
 export type GitSettings = GitSettings_Serialize | GitSettings_Deserialize;
 
 export type GitSettings_Deserialize = {
 	executablePath?: string | null,
+	autoRefresh: boolean,
+	refreshIntervalSeconds: number,
+	showUntracked: boolean,
+	showBranchDetails: boolean,
+	confirmDestructive: boolean,
+	autoRefreshAfterOperations: boolean,
 };
 
 export type GitSettings_Serialize = {
 	executablePath: string | null,
+	autoRefresh: boolean,
+	refreshIntervalSeconds: number,
+	showUntracked: boolean,
+	showBranchDetails: boolean,
+	confirmDestructive: boolean,
+	autoRefreshAfterOperations: boolean,
+};
+
+export type GitStatus = GitStatus_Serialize | GitStatus_Deserialize;
+
+export type GitStatus_Deserialize = {
+	branch?: string | null,
+	upstream?: string | null,
+	detached: boolean,
+	ahead: number,
+	behind: number,
+	files: GitFileStatus_Deserialize[],
+};
+
+export type GitStatus_Serialize = {
+	branch: string | null,
+	upstream: string | null,
+	detached: boolean,
+	ahead: number,
+	behind: number,
+	files: GitFileStatus_Serialize[],
 };
 
 export type GrantRef = {
 	grantId: string,
 	displayName: string,
+};
+
+export type HistoryPage = HistoryPage_Serialize | HistoryPage_Deserialize;
+
+export type HistoryPage_Deserialize = {
+	commits: GitCommit[],
+	nextBeforeHash?: string | null,
+};
+
+export type HistoryPage_Serialize = {
+	commits: GitCommit[],
+	nextBeforeHash: string | null,
 };
 
 export type InterfaceSettings = {
@@ -559,6 +840,8 @@ export type SessionSnapshot_Deserialize = {
 	terminalVisible: boolean,
 	sidebarWidth?: number,
 	activePaneId?: string | null,
+	activeTool?: string,
+	toolStatesJson?: string,
 };
 
 export type SessionSnapshot_Serialize = {
@@ -569,6 +852,8 @@ export type SessionSnapshot_Serialize = {
 	terminalVisible: boolean,
 	sidebarWidth: number,
 	activePaneId: string | null,
+	activeTool: string,
+	toolStatesJson: string,
 };
 
 export type SessionState = SessionState_Serialize | SessionState_Deserialize;
@@ -581,6 +866,8 @@ export type SessionState_Deserialize = {
 	terminalVisible: boolean,
 	sidebarWidth: number,
 	activePaneId?: string | null,
+	activeTool?: string,
+	toolStatesJson?: string,
 	documents: RestoredDocument_Deserialize[],
 };
 
@@ -592,6 +879,8 @@ export type SessionState_Serialize = {
 	terminalVisible: boolean,
 	sidebarWidth: number,
 	activePaneId: string | null,
+	activeTool: string,
+	toolStatesJson: string,
 	documents: RestoredDocument_Serialize[],
 };
 
@@ -604,6 +893,8 @@ export type Settings_Deserialize = {
 	tabs: TabsSettings,
 	terminal: TerminalSettings_Deserialize,
 	git: GitSettings_Deserialize,
+	toolViews: ToolViewsSettings,
+	diff: DiffSettings,
 	keybindings: { [key in string]: string },
 };
 
@@ -614,6 +905,8 @@ export type Settings_Serialize = {
 	tabs: TabsSettings,
 	terminal: TerminalSettings_Serialize,
 	git: GitSettings_Serialize,
+	toolViews: ToolViewsSettings,
+	diff: DiffSettings,
 	keybindings: { [key in string]: string },
 };
 
@@ -688,11 +981,19 @@ export type TerminalSettings = TerminalSettings_Serialize | TerminalSettings_Des
 export type TerminalSettings_Deserialize = {
 	shell: TerminalShell,
 	workingDirectory?: string | null,
+	autoResize: boolean,
+	showShell: boolean,
+	showCwd: boolean,
+	confirmStop: boolean,
 };
 
 export type TerminalSettings_Serialize = {
 	shell: TerminalShell,
 	workingDirectory: string | null,
+	autoResize: boolean,
+	showShell: boolean,
+	showCwd: boolean,
+	confirmStop: boolean,
 };
 
 export type TerminalShell = "powershell" | "cmd";
@@ -711,6 +1012,12 @@ export type TextPatch = {
 };
 
 export type ThemePreference = "system" | "light" | "dark";
+
+export type ToolViewsSettings = {
+	rememberActiveTool: boolean,
+	preserveState: boolean,
+	preservePanelWidth: boolean,
+};
 
 export type WorkspaceInfo = {
 	rootPath: string,

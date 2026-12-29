@@ -57,6 +57,75 @@ export function listPaneIds(node: LayoutNode): PaneId[] {
   return [...listPaneIds(node.first), ...listPaneIds(node.second)];
 }
 
+/**
+ * True when at least two eligible open tabs exist. `isEligible` lets the store
+ * ignore placeholder tabs without a live document session and avoids counting
+ * EditorView instances instead of actual tabs.
+ */
+export function canSplitLayout(
+  state: EditorLayoutState,
+  isEligible: (tab: EditorTab) => boolean,
+): boolean {
+  let count = 0;
+  for (const tab of Object.values(state.tabs)) {
+    if (isEligible(tab)) count += 1;
+    if (count >= 2) return true;
+  }
+  return false;
+}
+
+/** Number of eligible tabs (used by the store and tests). */
+export function countEligibleTabs(
+  state: EditorLayoutState,
+  isEligible: (tab: EditorTab) => boolean,
+): number {
+  let count = 0;
+  for (const tab of Object.values(state.tabs)) {
+    if (isEligible(tab)) count += 1;
+  }
+  return count;
+}
+
+/**
+ * Collapses an existing split layout back to one pane without closing any
+ * remaining tab/document. All tab IDs stay in place (so EditorViewPool keeps
+ * their views); only empty pane containers and the split tree are removed.
+ */
+export function collapseToSinglePane(
+  state: EditorLayoutState,
+  preferredTabId?: string | null,
+): EditorLayoutState {
+  const paneIds = listPaneIds(state.tree);
+  if (paneIds.length <= 1) return state;
+  const orderedTabs: string[] = [];
+  for (const paneId of paneIds) {
+    for (const tabId of state.panes[paneId]?.tabIds ?? []) {
+      if (state.tabs[tabId] && !orderedTabs.includes(tabId)) orderedTabs.push(tabId);
+    }
+  }
+  const currentPane = state.panes[state.activePaneId];
+  const activeTabId =
+    (preferredTabId && orderedTabs.includes(preferredTabId) ? preferredTabId : null) ??
+    (currentPane?.activeTabId && orderedTabs.includes(currentPane.activeTabId)
+      ? currentPane.activeTabId
+      : null) ??
+    orderedTabs[orderedTabs.length - 1] ??
+    null;
+  const activePaneId = activeTabId
+    ? (paneContainingTab(state, activeTabId)?.id ?? paneIds[0] ?? state.activePaneId)
+    : paneIds.includes(state.activePaneId)
+      ? state.activePaneId
+      : (paneIds[0] ?? state.activePaneId);
+  return {
+    tree: { type: "pane", paneId: activePaneId },
+    panes: {
+      [activePaneId]: { id: activePaneId, tabIds: orderedTabs, activeTabId },
+    },
+    tabs: { ...state.tabs },
+    activePaneId,
+  };
+}
+
 function replacePane(node: LayoutNode, paneId: PaneId, replacement: LayoutNode): LayoutNode {
   if (node.type === "pane") return node.paneId === paneId ? replacement : node;
   const first = replacePane(node.first, paneId, replacement);

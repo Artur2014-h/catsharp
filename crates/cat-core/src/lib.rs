@@ -7,9 +7,11 @@
 pub mod close;
 pub mod config;
 pub mod db;
+pub mod diff;
 pub mod error;
 pub mod files;
 pub mod formatters;
+pub mod git;
 pub mod path;
 pub mod process;
 pub mod search;

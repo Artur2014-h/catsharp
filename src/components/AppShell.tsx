@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { AppInfo, Settings } from "../bindings";
+import { DiffTool, type DiffViewState } from "../features/diff/DiffTool";
 import { EditorWorkspace, type EditorWorkspaceHandle } from "../features/editor/EditorWorkspace";
 import { activeTabOfPane } from "../features/editor/layout";
 import { canFormatLanguage, resolveLanguageId } from "../features/editor/languages";
-import { FileTree } from "../features/files/FileTree";
-import { ProjectSearchModal } from "../features/search/ProjectSearchModal";
+import { FileTree, type ExplorerViewState } from "../features/files/FileTree";
+import { GitTool, type GitViewState } from "../features/git/GitTool";
+import { ProjectSearchPanel, type SearchViewState } from "../features/search/ProjectSearchModal";
 import { SettingsModal } from "../features/settings/SettingsModal";
 import { TerminalPanel } from "../features/terminal/TerminalPanel";
+import { ToolRail } from "../features/tools/ToolRail";
+import { nextDiffRequestId, type GitDiffTarget } from "../features/tools/toolEvents";
 import { useI18n } from "../i18n";
 import { getAppInfo } from "../services/app";
 import { toAppError } from "../services/errors";
@@ -23,7 +27,59 @@ import { StatusBar } from "./StatusBar";
 import { useToast } from "./Toast";
 import { CatLogoIcon } from "./icons";
 
-/** Main application shell: menu, fixed panels, editor area and status bar. */
+function sanitizeExplorerState(value: unknown): ExplorerViewState | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if (!Array.isArray(raw.expanded)) return null;
+  return {
+    expanded: raw.expanded.filter((entry): entry is string => typeof entry === "string"),
+    selected: typeof raw.selected === "string" ? raw.selected : null,
+    scrollTop:
+      typeof raw.scrollTop === "number" && Number.isFinite(raw.scrollTop)
+        ? raw.scrollTop
+        : 0,
+  };
+}
+
+function sanitizeSearchState(value: unknown): SearchViewState | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  return {
+    query: typeof raw.query === "string" ? raw.query : "",
+    regex: raw.regex === true,
+    caseSensitive: raw.caseSensitive === true,
+    extensions: typeof raw.extensions === "string" ? raw.extensions : "",
+  };
+}
+
+function ToolPane({
+  active,
+  title,
+  className,
+  children,
+}: {
+  active: boolean;
+  title?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      className={`tool-pane${className ? ` ${className}` : ""}`}
+      hidden={!active}
+      aria-label={title}
+    >
+      {title ? (
+        <div className="panel-header">
+          <h2 className="panel-title">{title}</h2>
+        </div>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+/** Main application shell: menu, Tool Views rail/panel, editor area and status bar. */
 export function AppShell() {
   const {
     settings,
@@ -37,11 +93,14 @@ export function AppShell() {
     layout,
     busy,
     sidebarVisible,
-    terminalVisible,
+    activeTool,
+    toolStates,
+    sessionReady,
     workspace,
     settingsError,
     settingsPath,
   } = documents;
+  const { toggleSidebar, toggleTool, activateTool, setToolState } = documents;
   const { t, formatError: formatAppError } = useI18n();
   const toast = useToast();
   const sidebarPanel = useResizablePanel({ initialWidth: documents.sidebarWidth });
@@ -49,9 +108,9 @@ export function AppShell() {
 
   const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  // FileTree owns the workspace picker; keep the search entry in sync with both
-  // the restored session workspace and folders opened from the explorer.
+  const [diffRequest, setDiffRequest] = useState<(GitDiffTarget & { id: number }) | null>(null);
+  // FileTree owns the workspace picker; keep the search/git tools in sync with
+  // both the restored session workspace and folders opened from the explorer.
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceInfo | null>(workspace);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const loadErrorShown = useRef(false);
@@ -116,7 +175,6 @@ export function AppShell() {
     async (match: SearchMatch) => {
       const docId = await documents.openWorkspaceFile(match.relativePath);
       if (!docId) return;
-      setSearchOpen(false);
       editorWorkspaceRef.current?.revealSearchMatch(
         docId,
         match.lineNumber,
@@ -124,6 +182,30 @@ export function AppShell() {
       );
     },
     [documents],
+  );
+
+  const handleSelectTool = useCallback(
+    (tool: Parameters<typeof toggleTool>[0]) => {
+      toggleTool(tool);
+    },
+    [toggleTool],
+  );
+
+  const handleOpenDiff = useCallback(
+    (target: GitDiffTarget) => {
+      setDiffRequest({ ...target, id: nextDiffRequestId() });
+      activateTool("diff");
+    },
+    [activateTool],
+  );
+
+  const explorerViewState = useMemo(
+    () => sanitizeExplorerState(toolStates.explorer),
+    [toolStates.explorer],
+  );
+  const searchViewState = useMemo(
+    () => sanitizeSearchState(toolStates.search),
+    [toolStates.search],
   );
 
   const versionLabel = appInfo ? `v${appInfo.version}` : null;
@@ -140,16 +222,14 @@ export function AppShell() {
       ? resolveLanguageId(document.title, activeTab.languageOverride)
       : "plaintext";
   const canFormat = canEdit && canFormatLanguage(activeLanguage) && !busy;
-  const canSplit = document !== null;
+  const canSplit = documents.canSplit;
   const canClosePane = Object.keys(layout.panes).length > 1;
 
   return (
     <div className="app-shell">
       <MenuBar
         sidebarVisible={sidebarVisible}
-        terminalVisible={terminalVisible}
-        onToggleSidebar={documents.toggleSidebar}
-        onToggleTerminal={documents.toggleTerminal}
+        onToggleSidebar={toggleSidebar}
         onShowAbout={() => setAboutOpen(true)}
         onNewFile={() => void documents.newUntitled()}
         onOpenFile={() => void documents.openExternalFile()}
@@ -166,7 +246,6 @@ export function AppShell() {
         onFindReplace={() => {
           editorWorkspaceRef.current?.findReplace();
         }}
-        onSearchProject={() => setSearchOpen(true)}
         onFormatDocument={() => {
           void editorWorkspaceRef.current?.format();
         }}
@@ -182,7 +261,6 @@ export function AppShell() {
         canClose={canClose}
         canEdit={canEdit}
         canFind={canFind}
-        canSearchProject={activeWorkspace !== null}
         canFormat={canFormat}
         canSplit={canSplit}
         canClosePane={canClosePane}
@@ -190,43 +268,98 @@ export function AppShell() {
       />
 
       <div className={`workbench${sidebarVisible ? "" : " workbench--sidebar-hidden"}`}>
-        {sidebarVisible ? (
-          <ResizableSidePanel
-            panelId="sidebar-panel"
-            panelLabel={t("sidebar.title")}
-            label={t("sidebar.resizer.label")}
-            hint={t("sidebar.resizer.hint")}
-            width={sidebarPanel.width}
-            minWidth={sidebarPanel.minWidth}
-            maxWidth={sidebarPanel.maxWidth}
-            onWidthChange={sidebarPanel.setWidth}
-            onWidthCommit={documents.setSidebarWidth}
-            className="sidebar"
-          >
-            <div className="panel-header">
-              <h2 className="panel-title">{t("sidebar.title")}</h2>
-            </div>
-            <FileTree
-              initialWorkspace={workspace}
-              onOpenFile={(relPath) => {
-                void documents.openWorkspaceFile(relPath);
-              }}
-              onEntryRenamed={documents.noteWorkspaceRenamed}
-              onEntryMoved={documents.noteWorkspaceMoved}
-              onEntryDeleted={documents.noteWorkspaceDeleted}
-              onBeforeWorkspaceClose={documents.confirmWorkspaceClose}
-              onWorkspaceClosed={documents.noteWorkspaceClosed}
-              onWorkspaceReplaced={documents.noteWorkspaceReplaced}
-              onWorkspaceChanged={setActiveWorkspace}
-            />
-          </ResizableSidePanel>
-        ) : null}
+        <ToolRail
+          activeTool={activeTool}
+          panelVisible={sidebarVisible}
+          onSelect={handleSelectTool}
+        />
+
+        <ResizableSidePanel
+          panelId="sidebar-panel"
+          panelLabel={t("tools.panel.aria")}
+          label={t("sidebar.resizer.label")}
+          hint={t("sidebar.resizer.hint")}
+          width={sidebarPanel.width}
+          minWidth={sidebarPanel.minWidth}
+          maxWidth={sidebarPanel.maxWidth}
+          onWidthChange={sidebarPanel.setWidth}
+          onWidthCommit={documents.setSidebarWidth}
+          className="sidebar tool-panel"
+          hidden={!sidebarVisible}
+        >
+          {sessionReady ? (
+          <div className="tool-panel__stack">
+            <ToolPane active={activeTool === "explorer"} title={t("sidebar.title")}>
+              <div className="tool-pane__content">
+                <FileTree
+                  initialWorkspace={workspace}
+                  initialViewState={explorerViewState}
+                  onViewStateChange={(state) => setToolState("explorer", state)}
+                  onOpenFile={(relPath) => {
+                    void documents.openWorkspaceFile(relPath);
+                  }}
+                  onEntryRenamed={documents.noteWorkspaceRenamed}
+                  onEntryMoved={documents.noteWorkspaceMoved}
+                  onEntryDeleted={documents.noteWorkspaceDeleted}
+                  onBeforeWorkspaceClose={documents.confirmWorkspaceClose}
+                  onWorkspaceClosed={documents.noteWorkspaceClosed}
+                  onWorkspaceReplaced={documents.noteWorkspaceReplaced}
+                  onWorkspaceChanged={setActiveWorkspace}
+                />
+              </div>
+            </ToolPane>
+
+            <ToolPane active={activeTool === "search"} title={t("projectSearch.title")}>
+              <div className="tool-pane__content">
+                <ProjectSearchPanel
+                  active={activeTool === "search" && sidebarVisible}
+                  focusOnActive
+                  workspace={activeWorkspace}
+                  initialViewState={searchViewState}
+                  onViewStateChange={(state) => setToolState("search", state)}
+                  onOpenResult={handleOpenSearchResult}
+                />
+              </div>
+            </ToolPane>
+
+            <ToolPane active={activeTool === "terminal"} className="tool-pane--terminal">
+              <TerminalPanel visible={activeTool === "terminal" && sidebarVisible} />
+            </ToolPane>
+
+            <ToolPane active={activeTool === "git"} className="tool-pane--flush">
+              <GitTool
+                workspace={activeWorkspace}
+                active={activeTool === "git" && sidebarVisible}
+                initialViewState={(toolStates.git as GitViewState | undefined) ?? null}
+                onViewStateChange={(state) => setToolState("git", state)}
+                onOpenDiff={handleOpenDiff}
+              />
+            </ToolPane>
+
+            <ToolPane active={activeTool === "diff"} className="tool-pane--flush">
+              <DiffTool
+                active={activeTool === "diff" && sidebarVisible}
+                request={diffRequest}
+                documents={documents.documentStates}
+                initialViewState={(toolStates.diff as DiffViewState | undefined) ?? null}
+                onViewStateChange={(state) => setToolState("diff", state)}
+              />
+            </ToolPane>
+
+            <ToolPane active={activeTool === "outline"} title={t("tools.outline")}>
+              <div className="tool-pane__content">
+                <div className="panel-placeholder">
+                  <p>{t("tools.outline.placeholder")}</p>
+                </div>
+              </div>
+            </ToolPane>
+          </div>
+          ) : null}
+        </ResizableSidePanel>
 
         <main className="editor-area">
           <EditorWorkspace ref={editorWorkspaceRef} />
         </main>
-
-        <TerminalPanel visible={terminalVisible} />
       </div>
 
       <StatusBar version={versionLabel} />
@@ -264,13 +397,6 @@ export function AppShell() {
         onSave={handleSaveSettings}
         onImport={handleImportSettings}
         onExport={handleExportSettings}
-      />
-
-      <ProjectSearchModal
-        open={searchOpen}
-        workspace={activeWorkspace}
-        onClose={() => setSearchOpen(false)}
-        onOpenResult={handleOpenSearchResult}
       />
 
       <Modal

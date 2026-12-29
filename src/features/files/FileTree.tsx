@@ -33,9 +33,19 @@ import * as fileService from "../../services/files";
 import type { FsEntry, NewEntryKind, WorkspaceInfo } from "../../services/files";
 import { computeExplorerGrid } from "./explorerToolbarLayout";
 
+/** Serializable Explorer view state kept by Tool Views while switching. */
+export type ExplorerViewState = {
+  expanded: string[];
+  selected: string | null;
+  scrollTop: number;
+};
+
 export type FileTreeProps = {
   /** Workspace restored from the persisted session (SQLite), if any. */
   initialWorkspace?: WorkspaceInfo | null;
+  /** Restored Explorer state from the session snapshot (applied once). */
+  initialViewState?: ExplorerViewState | null;
+  onViewStateChange?: (state: ExplorerViewState) => void;
   onOpenFile?: (relPath: string) => void | Promise<void>;
   onEntryRenamed?: (oldRel: string, newRel: string) => void;
   onEntryMoved?: (oldRel: string, newRel: string) => void;
@@ -158,6 +168,8 @@ function buildItems(children: Record<string, DirState>, expanded: Set<string>): 
  */
 export function FileTree({
   initialWorkspace,
+  initialViewState,
+  onViewStateChange,
   onOpenFile,
   onEntryRenamed,
   onEntryMoved,
@@ -181,6 +193,17 @@ export function FileTree({
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
   const initialWorkspaceApplied = useRef(false);
   const actionsRef = useRef<HTMLDivElement>(null);
+  const treeRef = useRef<HTMLDivElement>(null);
+  const initialViewRef = useRef<ExplorerViewState | null>(initialViewState ?? null);
+  const onViewStateChangeRef = useRef(onViewStateChange);
+  onViewStateChangeRef.current = onViewStateChange;
+  const scrollTopRef = useRef(initialViewState?.scrollTop ?? 0);
+  const emitTimerRef = useRef<number | null>(null);
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const restoreScrollPendingRef = useRef(false);
   const [explorerGrid, setExplorerGrid] = useState(() => computeExplorerGrid(244, 10));
 
   useLayoutEffect(() => {
@@ -254,13 +277,75 @@ export function FileTree({
       return;
     }
     initialWorkspaceApplied.current = true;
+    const saved = initialViewRef.current;
+    const savedExpanded = saved?.expanded ?? [];
+    const savedSelected = saved?.selected ?? null;
     setWorkspace(initialWorkspace);
     setChildren({});
-    setExpanded(new Set());
-    setSelected(null);
-    setFocusPath(null);
-    void loadDir("");
+    setExpanded(new Set(savedExpanded));
+    setSelected(savedSelected);
+    setFocusPath(savedSelected);
+    scrollTopRef.current = saved?.scrollTop ?? 0;
+    restoreScrollPendingRef.current = savedExpanded.length > 0 || (saved?.scrollTop ?? 0) > 0;
+    void (async () => {
+      await loadDir("");
+      for (const dir of savedExpanded) {
+        await loadDir(dir);
+      }
+    })();
   }, [initialWorkspace, loadDir, workspace]);
+
+  // Restore the persisted scroll offset once the root and expanded folders
+  // have finished their initial loads.
+  useEffect(() => {
+    if (!restoreScrollPendingRef.current || !workspace) return;
+    const tree = treeRef.current;
+    if (!tree) return;
+    const saved = initialViewRef.current;
+    const rootReady = children[""] && children[""].status !== "loading";
+    const dirsReady = (saved?.expanded ?? []).every((dir) => {
+      const state = children[dir];
+      return state !== undefined && state.status !== "loading";
+    });
+    if (!rootReady || !dirsReady) return;
+    tree.scrollTop = scrollTopRef.current;
+    restoreScrollPendingRef.current = false;
+  }, [children, workspace]);
+
+  // Report Explorer view state so Tool Views can restore it after switching
+  // tools or restarting the application.
+  useEffect(() => {
+    if (!workspace) return;
+    onViewStateChangeRef.current?.({
+      expanded: Array.from(expanded).sort(),
+      selected,
+      scrollTop: scrollTopRef.current,
+    });
+  }, [expanded, selected, workspace]);
+
+  useEffect(
+    () => () => {
+      if (emitTimerRef.current !== null) {
+        window.clearTimeout(emitTimerRef.current);
+        emitTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  const handleTreeScroll = useCallback(() => {
+    const top = treeRef.current?.scrollTop ?? 0;
+    scrollTopRef.current = top;
+    if (emitTimerRef.current !== null) return;
+    emitTimerRef.current = window.setTimeout(() => {
+      emitTimerRef.current = null;
+      onViewStateChangeRef.current?.({
+        expanded: Array.from(expandedRef.current).sort(),
+        selected: selectedRef.current,
+        scrollTop: scrollTopRef.current,
+      });
+    }, 150);
+  }, []);
 
   const items = useMemo(() => buildItems(children, expanded), [children, expanded]);
   const entryByPath = useMemo(() => {
@@ -916,11 +1001,13 @@ export function FileTree({
         </div>
       ) : (
         <div
+          ref={treeRef}
           className="file-tree"
           role="tree"
           aria-label={t("files.tree.aria")}
           aria-busy={rootLoading ? true : undefined}
           onKeyDown={handleTreeKeyDown}
+          onScroll={handleTreeScroll}
         >
           {items.map((item) => {
             if (item.type === "status") {

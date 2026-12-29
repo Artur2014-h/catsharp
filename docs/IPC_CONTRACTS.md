@@ -2,7 +2,7 @@
 
 ## 1. Общие правила
 
-- Frontend вызывает только `invoke` через `src/services/*`; DTO и имена команд генерируются из Rust (`specta` + `tauri-specta`) в `src/bindings.ts`. `npm run check:bindings` падает при расхождении. Stage 4 добавил `src/services/editor.ts::formatDocument`; Stage 5 добавил `src/services/session.ts` (`bootstrap`, `sessionSave`, `draftBegin/Append/Checkpoint/Read/Delete`) и `importSettings`/`exportSettings` в `src/services/settings.ts`; Stage 6 добавил `src/services/search.ts` (`startProjectSearch`, `cancelProjectSearch`) и команды `search_project`/`search_cancel`; Stage 7 добавил `src/services/terminal.ts` (`openTerminal`, `writeTerminal`, `resizeTerminal`, `closeTerminal`) и команды `terminal_open`/`terminal_write`/`terminal_resize`/`terminal_close`. **Команды последующих этапов помечены `Planned — Stage N`; в текущих `src-tauri/src/lib.rs`/`src/bindings.ts` их нет.**
+- Frontend вызывает только `invoke` через `src/services/*`; DTO и имена команд генерируются из Rust (`specta` + `tauri-specta`) в `src/bindings.ts`. `npm run check:bindings` падает при расхождении. Stage 4 добавил `src/services/editor.ts::formatDocument`; Stage 5 добавил `src/services/session.ts` (`bootstrap`, `sessionSave`, `draftBegin/Append/Checkpoint/Read/Delete`) и `importSettings`/`exportSettings` в `src/services/settings.ts`; Stage 6 добавил `src/services/search.ts` (`startProjectSearch`, `cancelProjectSearch`) и команды `search_project`/`search_cancel`; Stage 7 добавил `src/services/terminal.ts` (`openTerminal`, `writeTerminal`, `resizeTerminal`, `closeTerminal`) и команды `terminal_open`/`terminal_write`/`terminal_resize`/`terminal_close`; Stage 8–9 добавил `src/services/{git,diff}.ts` и команды Git/Diff (см. ниже); 0.9.0 (Stage 8–9+) добавил `documents_pick_single_file` (`src/services/files.ts::pickSingleFileForCompare`) и обновил `src/bindings.ts` (`documentsPickSingleFile`, `DiffViewMode`, `DiffSettings`, `ToolViewsSettings`, новые поля `TerminalSettings`/`GitSettings`/`Settings`). **Команды последующих этапов помечены `Planned — Stage N`; в текущих `src-tauri/src/lib.rs`/`src/bindings.ts` их нет.**
 - Если генерация несовместима с выбранной версией Tauri (проверка на этапе 1), fallback: ручные типы в `src/services/contracts.ts` + Rust-test snapshot-сериализации каждого DTO и exhaustive-проверка. Дублирование контрактов без такого fallback запрещено.
 - Все команды `async` (тяжёлая работа — `spawn_blocking`/рабочие потоки; синхронные команды Tauri выполняются на main thread и запрещены для I/O). Возврат — `Result<T, AppError>`; ошибки не передаются строками.
 - Имена команд — `snake_case`; аргументы/поля DTO — `camelCase` в TS (specta). Версионирование IPC не требуется: frontend и backend в одном бинарнике; версионируются JSON-схемы, БД и update manifest.
@@ -25,7 +25,7 @@ type AppError = {
 ## 3. Capabilities и CSP (Tauri 2)
 
 - `build.rs`: `tauri_build::Attributes::app_manifest(AppManifest::commands(&[...]))` — генерируются `allow-<command>`/`deny-<command>`; без этого все app-команды доступны webview по умолчанию.
-- `capabilities/main.json`: `windows: ["main"]`, permissions: `allow-<каждая команда из списка ниже>` + `core:event:allow-listen`, `core:event:allow-unlisten`. Без `core:default`, без `core:window:*`, без plugin permissions (`dialog`, `opener`, `fs`, `shell`, `http`). Диалоги/opener вызываются только из Rust.
+- `capabilities/main.json`: `windows: ["main"]`, permissions: `allow-<каждая команда из списка ниже>` + `core:event:allow-listen`, `core:event:allow-unlisten`. Без `core:default`, без `core:window:*`, без plugin permissions (`dialog`, `opener`, `fs`, `shell`, `http`). Диалоги/opener вызываются только из Rust. В 0.9.0 добавлена `allow-documents-pick-single-file`.
 - `tauri.conf.json`:
   - `app.withGlobalTauri: false`, `app.security.assetProtocol.enable: false`, `app.security.capabilities: ["main-capability"]`.
   - CSP (production): `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://cat-asset.localhost; font-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; media-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
@@ -39,7 +39,7 @@ type AppError = {
 
 | Команда | Возврат | Назначение | Статус |
 |---|---|---|---|
-| `bootstrap()` | `Bootstrap { app, settings, session, workspace, systemLocale, settingsError, settingsPath }` | Стартовые данные; `session` содержит `SessionState { layout, panes, tabs, sidebarVisible, terminalVisible, sidebarWidth, activePaneId, documents: RestoredDocument[] }`; `RestoredDocument` содержит доверенные метаданные и `missing`; контент clean-документов загружается отдельно `document_load`, dirty — через `draft_read`; `settingsError`/`settingsPath` — предупреждение о повреждённом/будущем `settings.json` | Реализовано (Stage 5) |
+| `bootstrap()` | `Bootstrap { app, settings, session, workspace, systemLocale, settingsError, settingsPath }` | Стартовые данные; `session` содержит `SessionState { layout, panes, tabs, sidebarVisible, terminalVisible, sidebarWidth, activePaneId, activeTool, toolStatesJson, documents: RestoredDocument[] }` (с Stage 8–9; `activeTool` — активный инструмент Tool Views, `toolStatesJson` — JSON-объект view-состояния инструментов); `RestoredDocument` содержит доверенные метаданные и `missing`; контент clean-документов загружается отдельно `document_load`, dirty — через `draft_read`; `settingsError`/`settingsPath` — предупреждение о повреждённом/будущем `settings.json` | Реализовано (Stage 5) |
 | `app_info()` | `AppInfo` | Версия, identifier, схема БД/настроек | Реализовано (Stage 1/2) |
 | `run_diagnostics()` | `DiagnosticsReport` | Проверка модулей/инструментов | **Planned — Stage 12** |
 | `open_log_file()` | `()` | Открыть `logs/cat.log` | **Planned — Stage 12** |
@@ -66,7 +66,8 @@ type AppError = {
 | `workspace_move(srcRel, destDirRel)` | → `FsEntry` |
 | `workspace_delete(relPath)` | → `()` (recycle bin; reparse запрещён) |
 | `documents_pick_files()` | → `Vec<GrantRef { grantId, displayName }>` (Rust-диалог; без чтения) |
-| `documents_pick_for_compare()` | → `Option<[GrantRef; 2]>` |
+| `documents_pick_single_file()` | → `Option<GrantRef { grantId, displayName }>` (0.9.0; нативный single-file диалог из Rust, существующий blocking picker; возвращает один одноразовый grant или `null` при отмене; содержимое не читается; используется независимыми File A/File B в Diff) |
+| `documents_pick_for_compare()` | → `Option<[GrantRef; 2]>` (без изменений; требует ровно два файла) |
 | `grant_stat(grantId)` | → `FileStat` (размер/бинарность до открытия; grant расходуется только чтением/открытием) |
 | `document_open_workspace(relPath)` | → `LoadedDocument` |
 | `document_open_grant(grantId)` | → `LoadedDocument` |
@@ -85,7 +86,7 @@ type AppError = {
 **Уточнения реализации Stage 3.**
 - `LoadedDocument.stamp`/`DocSummary.stamp` — `null` только у untitled-документа, ещё не сохранённого на диск; у workspace/external всегда объект `FileStamp`. `SaveRequest.expectedStamp` передаётся как эхо, но сверка всегда идёт с base-штампом реестра backend.
 - `grantId`: TTL 15 минут, одноразовый; `grant_stat` не расходует, `document_open_grant`/`grant_read_text` расходуют (в том числе при последующей ошибке чтения). Повторное использование → системная `GRANT_CONSUMED`, неизвестный/истёкший → `GRANT_NOT_FOUND`.
-- `documents_pick_for_compare` требует ровно два выбранных файла; иное количество → `INVALID_ARGUMENT`; отмена → `null`.
+- `documents_pick_for_compare` требует ровно два выбранных файла; иное количество → `INVALID_ARGUMENT`; отмена → `null`. Команда сохранена без изменений (0.9.0). `documents_pick_single_file` (0.9.0, `src-tauri/src/commands/files.rs`) использует тот же blocking picker для одного файла и возвращает `GrantRef | null`; grant одноразовый/с TTL, как у остальных picker-команд; чтение — через `grant_read_text`. Выбор File A и File B независим: каждый picker создаёт отдельный grant; содержимое файлов не сохраняется в сессии, после перезапуска требуется повторный выбор.
 - `document_save_as`: `suggestedName` используется только как начальное имя в нативном диалоге (невалидное имя заменяется заголовком документа); перезапись подтверждается самим системным save-диалогом. При отмене — `null`.
 - `workspace_stat`: `binary` — эвристика по первым 8 КиБ (наличие NUL), `null` для каталогов/reparse. `workspace_list` сортирует: каталоги, затем reparse-элементы, затем файлы (case-insensitive).
 - `document_create_untitled` создаёт документ с пустым текстом, `encoding="utf8"`, `eol="crlf"`, `stamp=null`; `document_save` для untitled возвращает `INVALID_ARGUMENT` (используется `document_save_as`).
@@ -102,7 +103,7 @@ type AppError = {
 
 | Команда | Аргументы → возврат |
 |---|---|
-| `session_save(snapshot)` | `{ layout: LayoutNode, panes: PaneSnapshot[], tabs: TabSnapshot[], sidebarVisible, terminalVisible, sidebarWidth?, activePaneId? }` → `()`; backend валидирует дерево/ID/документы |
+| `session_save(snapshot)` | `{ layout: LayoutNode, panes: PaneSnapshot[], tabs: TabSnapshot[], sidebarVisible, terminalVisible, sidebarWidth?, activePaneId?, activeTool?, toolStatesJson? }` → `()`; backend валидирует дерево/ID/документы, санитизирует `activeTool`, проверяет `toolStatesJson` как JSON-объект ≤128 КиБ (`SESSION_INVALID` при нарушении) |
 | `draft_begin(docId, text)` | → `DraftInfo { draftId, generation: 0, nextSeq: 1 }` |
 | `draft_append(draftId, generation, seq, patches)` | `patches: Vec<TextPatch { from, to, insert }>` (UTF-16 offsets CM) → `DraftAck { generation, lastSeq, nextSeq }`; seq строго следующий |
 | `draft_checkpoint(draftId, generation, text)` | → `DraftInfo` с `generation+1` (атомарный новый snapshot/journal/meta) |
@@ -120,7 +121,7 @@ type AppError = {
 
 ### Search (Stage 6 — реализовано)
 
-Поиск по проекту реализован в `crates/cat-core/src/search.rs` и `src-tauri/src/commands/search.rs`; frontend — `src/services/search.ts` и `src/features/search/ProjectSearchModal.tsx`. Поиск в документе (модальное окно `FindReplaceModal`) остаётся функцией редактора (Q-19) и отдельных IPC-команд не вводит.
+Поиск по проекту реализован в `crates/cat-core/src/search.rs` и `src-tauri/src/commands/search.rs`; frontend — `src/services/search.ts`, `src/features/search/ProjectSearchModal.tsx` (с Stage 8–9 `ProjectSearchPanel` встроен в Tool Views как инструмент Search; `ProjectSearchModal` оставлена совместимой модальной обёрткой). Поиск в документе (модальное окно `FindReplaceModal`) остаётся функцией редактора (Q-19) и отдельных IPC-команд не вводит.
 
 | Команда | Аргументы → возврат |
 |---|---|
@@ -144,24 +145,33 @@ type AppError = {
 
 `SearchEvent = { type:"batch", matches: SearchMatch[] } | { type:"done", status:"completed"|"cancelled"|"failed", reason?: SearchDoneReason | null, totalMatches, filesScanned, skippedFiles, truncated, elapsedMs } | { type:"error", error: AppError }`. `SearchDoneReason`: `resultLimit | cancelled | io`. `status: "completed"` с `reason: "resultLimit"` означает достижение лимита 1000 диапазонов (`truncated: true`); `status: "cancelled"` — отмену; `status: "failed"` — ошибку worker (перед `done` может прийти `error`). Батч содержит до 50 `SearchMatch`-записей; `filesScanned` — успешно прочитанные и обработанные файлы; `skippedFiles` — пропущенные binary/неподдерживаемые/слишком большие (>4 МиБ)/reparse/нечитаемые файлы; `elapsedMs` — длительность. Обход файлов — через `ignore::WalkBuilder::build_parallel` без семантических фильтров (`standard_filters(false)`: hidden-файлы и файлы из `.gitignore` также ищутся; зависимость `ignore = 0.4.33`; `walkdir` как прямая зависимость не используется), с исключением `.git` и reparse points.
 
-### Git (Planned — Stage 8–9 «Tool Views + Git + Diff»)
+### Git + Diff (Stage 8–9 — реализовано 2026-12-29)
+
+Все команды зарегистрированы в `AppManifest::commands` (`src-tauri/build.rs`), `specta_builder`/`generate_handler` (`src-tauri/src/lib.rs`), `capabilities/main.json` (`allow-*`) и сгенерированы в `src/bindings.ts`. Сервисы frontend: `src/services/git.ts`, `src/services/diff.ts`. Строковый тип `RepoRelPath` валидируется как `RelPath` (без абсолютных путей, traversal, ADS, `..`); ошибка → `GIT_INVALID_PATH`. Хэши — hex 4..64 (`GIT_INVALID_REF`), ветки проверяются `check-ref-format --branch` и списком локальных веток (`GIT_INVALID_REF`).
 
 | Команда | Аргументы → возврат |
 |---|---|
-| `git_probe()` | → `GitProbe { available, version?, repoRoot?, branch?, reason? }` |
-| `git_status()` | → `GitStatus { branch?, detached, ahead, behind, files: GitFileStatus[] }` |
-| `git_branches()` | → `GitBranches { current?, local: BranchInfo[] }` |
-| `git_stage(paths)` / `git_unstage(paths)` | `Vec<RepoRelPath>` → `GitStatus` |
-| `git_commit(message)` | → `GitCommitResult { commitHash, status }` |
-| `git_checkout(branch)` | → `GitStatus` |
-| `git_pull()` | → `GitOperationResult { status, summary }` |
-| `git_push()` | → `GitOperationResult { status, summary }` |
-| `git_history(limit, beforeHash?)` | → `HistoryPage { commits: GitCommit[], nextBeforeHash? }` |
-| `git_worktree_diff(path, scope)` | `scope: "working"|"staged"` → `DiffPair` |
-| `git_commit_files(hash)` | → `Vec<GitChangedFile>` |
-| `git_commit_diff(hash, path)` | → `DiffPair` |
+| `git_probe()` | → `GitProbe { available, version, repoRoot, branch, reason }`; `reason: "no_workspace"\|"not_found"\|"invalid_executable"\|"not_repository"\|null`; не бросает ошибок |
+| `git_status()` | → `GitStatus { branch, upstream, detached, ahead, behind, files: GitFileStatus[] }`; `GitFileStatus { path, origPath, indexStatus, worktreeStatus, staged, unstaged, untracked, conflicted }` (porcelain v2 `-z -uall`) | |
+| `git_branches()` | → `GitBranches { current, local: BranchInfo[], remote: BranchInfo[] }`; `BranchInfo { name, isCurrent, upstream }` |
+| `git_stage(paths)` / `git_unstage(paths)` / `git_discard(paths)` | `paths: string[]` (≤512) → `GitStatus`; discard: tracked `restore --worktree`, untracked `clean -f -q`, конфликтные/staged-only пропускаются, конфликт → `GIT_CONFLICT` |
+| `git_commit(message)` | `message: string` (непустое после trim, ≤64 КиБ, без NUL) → `GitCommitResult { commitHash, status }`; пустое сообщение/некорректный ввод → `INVALID_ARGUMENT`, нет staged изменений → `GIT_COMMAND_FAILED`, конфликты → `GIT_CONFLICT` |
+| `git_branch_create(name)` / `git_branch_delete(name)` | `name: string` → `GitBranches`; create проверяет `check-ref-format --branch` и отсутствие дубликата; delete только локальную не-текущую ветку (`branch -d --`), текущая → `GIT_CONFLICT` |
+| `git_checkout(branch)` | `branch: string` → `GitStatus`; только существующая локальная ветка; при staged/unstaged/conflicted изменениях → `GIT_CONFLICT` |
+| `git_remotes()` | → `GitRemote[] { name, fetchUrl, pushUrl }`; userinfo в URL маскируется (`***@`) |
+| `git_fetch()` / `git_pull()` / `git_push()` | → `GitOperationResult { status: "ok"\|"conflict", summary }`; pull — фиксированный `-c pull.rebase=false pull --no-edit`, push без force; без upstream (`branch.upstream == null`) → `GIT_NO_UPSTREAM` до сети; ошибки классифицируются в `GIT_AUTH_REQUIRED`/`GIT_NO_UPSTREAM`/`GIT_CONFLICT`/`GIT_COMMAND_FAILED`; summary санитизирован (URL-credentials маскируются) |
+| `git_cancel()` | → `()` — кооперативная отмена активной команды (`GIT_CANCELLED`) |
+| `git_history(limit, beforeHash?)` | `limit: 1..=200`, `beforeHash: string\|null` → `HistoryPage { commits: GitCommit[], nextBeforeHash }`; `GitCommit { hash, shortHash, authorName, authorEmail, date, subject, body }` |
+| `git_commit_files(hash)` | → `GitChangedFile[] { path, origPath, status }` (`show --name-status -z`) |
+| `git_worktree_diff(path, scope)` | `scope: "working"\|"staged"\|"head"` → `DiffPair`; working: index→worktree, staged: HEAD→index, head: HEAD→worktree; отсутствующая сторона → `null`; обе пусты → `DIFF_SOURCE_NOT_FOUND` |
+| `git_commit_diff(hash, path)` | → `DiffPair` (первый родитель→коммит; root-коммит → левая сторона `null`) |
+| `git_compare_commits(leftHash, rightHash, path)` | → `DiffPair` (произвольные два коммита) |
+| `diff_texts(req)` | `req = DiffTextRequest { leftLabel, rightLabel, leftText, rightText }` → `DiffResult { leftLabel, rightLabel, rows: DiffRow[], stats, large }`; `DiffRow { kind: "equal"\|"add"\|"delete"\|"change", oldLine, newLine, oldText, newText }`; `DiffStats { additions, deletions, changes, unchanged }`; лимиты 32 МиБ/сторона и 50 000 строк (`DIFF_TOO_LARGE`), NUL → `DIFF_BINARY_UNSUPPORTED`; LF/CRLF/CR нормализуются |
+| `document_read_disk_text(docId)` | → `TextBlob { label, text }` — текущий текст открытого документа с диска без изменения baseline-метаданных; untitled → пустой текст; используется Diff «буфер и диск» |
 
-`DiffPair { left: TextBlob|null, right: TextBlob|null }`; лимиты — Diff; `RepoRelPath` валидируется. 
+`DiffPair { left: TextBlob|null, right: TextBlob|null }`; binary/не-UTF-8 blob или worktree-файл → `DIFF_BINARY_UNSUPPORTED`; >32 МиБ → `DIFF_TOO_LARGE`. Сессия (`session_save`/`bootstrap`): в `SessionSnapshot`/`SessionState` добавлены `activeTool` (`explorer|search|terminal|git|diff|outline`, по умолчанию `explorer`) и `toolStatesJson` (JSON-объект ≤128 КиБ; хранится в envelope внутри существующего `ui_state.editor_layout_json`, схема SQLite не менялась); `terminalVisible` сохранён и равен `sidebarVisible && activeTool === "terminal"`. Команды Git/`diff_texts`/`document_read_disk_text` добавлены в manifest/capabilities/Specta-bindings; фронтенд вызывает только их через `src/services/{git,diff,files}.ts`.
+
+**Дополнения 0.9.0 (Stage 8–9+):** контракт сессии и SQLite-схема v2 не менялись (envelope `{layout, activeTool, toolStates}` прежний). Новых команд Diff-сравнения нет; для независимого выбора File A/File B добавлена `documents_pick_single_file` (см. таблицу Workspace/Files/Documents; зарегистрирована в `src-tauri/src/lib.rs`, `build.rs`, `capabilities/main.json`; в bindings — `documentsPickSingleFile`). `documents_pick_for_compare` остаётся без изменений. Настройки Diff/терминала/Git/Tool Views передаются существующими `get_settings`/`set_settings` как новые поля JSON `settings.json` v1 (`DiffViewMode`, `DiffSettings`, `ToolViewsSettings`, расширенные `TerminalSettings`/`GitSettings`; см. CONFIGURATION.md); схема v1 остаётся аддитивной, Rust-парсер заполняет отсутствующие новые поля дефолтами (`fill_v1_defaults`) перед строгим `deny_unknown_fields`-разбором. Diff File A/File B: две независимые карточки с Choose/Change и Clear, Swap A/B, Reset comparison, авто-сравнение при выборе обоих файлов; предупреждение о совпадении одного и того же файла (нормализованные пути case-insensitive) блокирует сравнение; метки файлов сохраняются в `toolStatesJson` (diff), содержимое — нет (после рестарта нужен повторный выбор обоих файлов).
 
 ### Terminal (Stage 7 — реализовано)
 
@@ -183,8 +193,8 @@ type AppError = {
 
 | Команда | Аргументы → возврат | Статус |
 |---|---|---|
-| `get_settings()` | → `Settings` (при повреждённом/будущем файле — defaults в памяти без перезаписи файла) | Реализовано (Stage 2/5) |
-| `set_settings(settings)` | полная модель → `Settings` (канонизированная); валидация и атомарная запись | Реализовано (Stage 2/5) |
+| `get_settings()` | → `Settings` (при повреждённом/будущем файле — defaults в памяти без перезаписи файла); с 0.9.0 `Settings` включает `toolViews`/`diff` и новые поля `terminal`/`git` (схема v1) | Реализовано (Stage 2/5; поля 0.9.0) |
+| `set_settings(settings)` | полная модель → `Settings` (канонизированная); валидация (включая `git.refreshIntervalSeconds` 3..=3600) и атомарная запись; строгий `deny_unknown_fields` | Реализовано (Stage 2/5; поля 0.9.0) |
 | `import_settings()` | Rust-диалог → `Option<Settings>` (валидация/миграция и атомарная замена целиком; отмена → `None`) | Реализовано (Stage 5) |
 | `export_settings()` | Rust save-диалог → `Option<String>` (отображаемый путь; текущая валидная модель pretty JSON) | Реализовано (Stage 5) |
 | `select_backup()` | Rust-диалог, проверка архива → `Option<BackupPreview { token, appVersion, createdAt, includes }>` | **Planned — Stage 12** |
@@ -207,4 +217,4 @@ type AppError = {
 
 ## 7. Матрица «команда → capability»
 
-Каждая команда из разделов выше (кроме `close_ready`/`restart_app` — они тоже команды и включаются) должна присутствовать в `AppManifest::commands` и в `permissions` capability как `allow-<command>`. Команда, забытая в manifest/capability, не должна быть вызываемой; тест этапа 1 проверяет, что вызов каждой команды из bindings разрешён, а незарегистрированная — отклонена. Stage 5 добавил в manifest/capability: `bootstrap`, `session_save`, `draft_begin`, `draft_append`, `draft_checkpoint`, `draft_read`, `draft_delete`, `import_settings`, `export_settings`. Stage 6 добавил `search_project`, `search_cancel` в `AppManifest::commands`, `generate_handler!`, Specta bindings и `src-tauri/capabilities/main.json` (`allow-search-project`, `allow-search-cancel`). Stage 7 добавил `terminal_open`, `terminal_write`, `terminal_resize`, `terminal_close` в `AppManifest::commands`, `generate_handler!` и `src-tauri/capabilities/main.json` (`allow-terminal-open`, `allow-terminal-write`, `allow-terminal-resize`, `allow-terminal-close`); `terminal_write`/`terminal_resize`/`terminal_close` и DTO терминала входят в Specta bindings, `terminal_open` вызывается через raw-канал.
+Каждая команда из разделов выше (кроме `close_ready`/`restart_app` — они тоже команды и включаются) должна присутствовать в `AppManifest::commands` и в `permissions` capability как `allow-<command>`. Команда, забытая в manifest/capability, не должна быть вызываемой; тест этапа 1 проверяет, что вызов каждой команды из bindings разрешён, а незарегистрированная — отклонена. Stage 5 добавил в manifest/capability: `bootstrap`, `session_save`, `draft_begin`, `draft_append`, `draft_checkpoint`, `draft_read`, `draft_delete`, `import_settings`, `export_settings`. Stage 6 добавил `search_project`, `search_cancel` в `AppManifest::commands`, `generate_handler!`, Specta bindings и `src-tauri/capabilities/main.json` (`allow-search-project`, `allow-search-cancel`). Stage 7 добавил `terminal_open`, `terminal_write`, `terminal_resize`, `terminal_close` в `AppManifest::commands`, `generate_handler!` и `src-tauri/capabilities/main.json` (`allow-terminal-open`, `allow-terminal-write`, `allow-terminal-resize`, `allow-terminal-close`); `terminal_write`/`terminal_resize`/`terminal_close` и DTO терминала входят в Specta bindings, `terminal_open` вызывается через raw-канал. Stage 8–9 добавил команды Git (20), `diff_texts`, `document_read_disk_text` во все три места; 0.9.0 добавил `documents_pick_single_file` в `AppManifest::commands`, `generate_handler!`, Specta bindings и `src-tauri/capabilities/main.json` (`allow-documents-pick-single-file`); `documents_pick_for_compare` остался без изменений.

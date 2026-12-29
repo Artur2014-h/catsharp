@@ -43,6 +43,22 @@ describe("Hotfix v0.5.2 visual style tokens", () => {
     expect(read("src/features/editor/editorExtensions.ts")).not.toMatch(/borderRadius\s*:/);
   });
 
+  it("keeps terminal controls adaptive and diff/settings layouts token-based", () => {
+    const layout = read("src/styles/layout.css");
+    const components = read("src/styles/components.css");
+    expect(layout).toMatch(/\.terminal-panel__header\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(layout).toMatch(/\.terminal-panel__header\s*\{[^}]*min-width:\s*0/);
+    expect(layout).toMatch(/\.terminal-panel__controls\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(layout).toMatch(/\.terminal-panel__actions\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(layout).not.toMatch(/\.terminal-panel__header\s*\{[^}]*overflow-x:\s*auto/);
+    expect(layout).toMatch(/\.terminal-panel__body\s*\{[^}]*flex:\s*1/);
+    expect(layout).toMatch(/\.terminal-panel__screen\s*\{[^}]*flex:\s*1/);
+    expect(components).toMatch(/\.diff-split\s*\{[^}]*display:\s*flex/);
+    expect(components).toMatch(/\.diff-files__grid\s*\{[^}]*display:\s*grid/);
+    expect(components).toMatch(/\.settings-field__hint\s*\{/);
+    expect(components).toMatch(/\.menu__hint\s*\{/);
+  });
+
   it("has horizontal settings tabs and no vertical tab styles", () => {
     const layout = read("src/styles/layout.css");
     const components = read("src/styles/components.css");

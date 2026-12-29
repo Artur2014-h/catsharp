@@ -123,6 +123,8 @@ export type ResizableSidePanelProps = SidePanelWidthOptions & {
   onWidthChange: (width: number) => void;
   onWidthCommit?: (width: number) => void;
   className?: string;
+  /** Keeps the panel mounted for stateful tools while hiding it from layout/a11y. */
+  hidden?: boolean;
   children: ReactNode;
 };
 
@@ -143,6 +145,7 @@ export function ResizableSidePanel({
   onWidthChange,
   onWidthCommit,
   className,
+  hidden = false,
   defaultWidth = SIDE_PANEL_DEFAULT_WIDTH,
   minWidth = SIDE_PANEL_MIN_WIDTH,
   maxWidth = SIDE_PANEL_MAX_WIDTH,
@@ -251,6 +254,7 @@ export function ResizableSidePanel({
         id={panelId}
         className={`side-panel${className ? ` ${className}` : ""}`}
         aria-label={panelLabel}
+        hidden={hidden}
         style={{ width: `${clampedWidth}px` } as CSSProperties}
       >
         {children}
@@ -266,6 +270,7 @@ export function ResizableSidePanel({
         aria-valuenow={clampedWidth}
         tabIndex={0}
         title={hint ?? label}
+        hidden={hidden}
         onMouseDown={handleMouseDown}
         onKeyDown={handleKeyDown}
         onDoubleClick={resetWidth}
