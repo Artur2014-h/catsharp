@@ -422,6 +422,7 @@ export const ru: Record<MessageKey, string> = {
   "diff.large.cancel": "Отмена",
 
   "menu.view.splitNeedsTabs": "Откройте минимум две вкладки, чтобы разделить редактор",
+  "menu.view.splitAlreadySplit": "Редактор уже разделён. Закройте область перед повторным разделением.",
   "settings.section.toolViews": "Tool Views",
   "settings.section.diff": "Diff",
   "settings.toolViews.rememberActiveTool": "Запоминать последний инструмент",

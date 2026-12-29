@@ -34,10 +34,12 @@ import {
   removeTab,
   setSplitRatio as setSplitRatioInLayout,
   setTabLanguageOverride,
+  splitBlockReason as splitBlockReasonModel,
   splitPane as splitPaneInLayout,
   type EditorLayoutState,
   type EditorTab,
   type PaneId,
+  type SplitBlockReason,
   type SplitDirection,
 } from "../features/editor/layout";
 import {
@@ -205,8 +207,10 @@ export type DocumentsContextValue = {
   setToolState: (toolId: string, state: unknown) => void;
   /** True once session bootstrap (workspace, tools, tabs, drafts) finished. */
   sessionReady: boolean;
-  /** True when at least two open tabs with live document sessions exist. */
+  /** True when the layout is a single pane with at least two live tabs. */
   canSplit: boolean;
+  /** Explains why splitting is unavailable (`needsTabs` / `alreadySplit`). */
+  splitBlockReason: SplitBlockReason | null;
   workspace: WorkspaceInfo | null;
   settingsError: AppError | null;
   settingsPath: string | null;
@@ -1520,11 +1524,11 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     toolStates,
   ]);
 
-  const canSplit = useMemo(
-    () =>
-      canSplitLayoutModel(layout, (tab) => sessions[tab.docId] !== undefined),
+  const splitBlockReason = useMemo(
+    () => splitBlockReasonModel(layout, (tab) => sessions[tab.docId] !== undefined),
     [layout, sessions],
   );
+  const canSplit = splitBlockReason === null;
 
   const activeTab = activeTabOfPane(layout, layout.activePaneId);
   const activeSession = activeTab ? sessions[activeTab.docId] ?? null : null;
@@ -1569,6 +1573,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       setToolState,
       sessionReady,
       canSplit,
+      splitBlockReason,
       workspace,
       settingsError,
       settingsPath,
@@ -1643,6 +1648,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       setToolState,
       sessionReady,
       canSplit,
+      splitBlockReason,
       text,
       toggleSidebar,
       workspace,

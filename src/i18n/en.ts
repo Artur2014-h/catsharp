@@ -421,6 +421,7 @@ export const en = {
   "diff.large.cancel": "Cancel",
 
   "menu.view.splitNeedsTabs": "Open at least two tabs to split the editor",
+  "menu.view.splitAlreadySplit": "The editor is already split. Close a pane before splitting again.",
   "settings.section.toolViews": "Tool Views",
   "settings.section.diff": "Diff",
   "settings.toolViews.rememberActiveTool": "Remember last tool",

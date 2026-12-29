@@ -222,7 +222,7 @@ export function AppShell() {
       ? resolveLanguageId(document.title, activeTab.languageOverride)
       : "plaintext";
   const canFormat = canEdit && canFormatLanguage(activeLanguage) && !busy;
-  const canSplit = documents.canSplit;
+  const splitBlockReason = documents.splitBlockReason;
   const canClosePane = Object.keys(layout.panes).length > 1;
 
   return (
@@ -262,7 +262,7 @@ export function AppShell() {
         canEdit={canEdit}
         canFind={canFind}
         canFormat={canFormat}
-        canSplit={canSplit}
+        splitBlockReason={splitBlockReason}
         canClosePane={canClosePane}
         version={versionLabel}
       />

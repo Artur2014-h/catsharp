@@ -57,21 +57,36 @@ export function listPaneIds(node: LayoutNode): PaneId[] {
   return [...listPaneIds(node.first), ...listPaneIds(node.second)];
 }
 
+export type SplitBlockReason = "needsTabs" | "alreadySplit";
+
 /**
- * True when at least two eligible open tabs exist. `isEligible` lets the store
- * ignore placeholder tabs without a live document session and avoids counting
- * EditorView instances instead of actual tabs.
+ * Why creating another split is currently unavailable, or `null` when a new
+ * split pane may be created. A split layout is only allowed from a single-pane
+ * layout with at least two eligible open tabs; once the editor is split
+ * (horizontally or vertically), further splitting is rejected on every pane
+ * regardless of how many tabs are open.
+ */
+export function splitBlockReason(
+  state: EditorLayoutState,
+  isEligible: (tab: EditorTab) => boolean,
+): SplitBlockReason | null {
+  if (listPaneIds(state.tree).length > 1 || Object.keys(state.panes).length > 1) {
+    return "alreadySplit";
+  }
+  return countEligibleTabs(state, isEligible) >= 2 ? null : "needsTabs";
+}
+
+/**
+ * True only when the editor is a single pane and at least two eligible open
+ * tabs exist. `isEligible` lets the store ignore placeholder tabs without a
+ * live document session and avoids counting EditorView instances instead of
+ * actual tabs.
  */
 export function canSplitLayout(
   state: EditorLayoutState,
   isEligible: (tab: EditorTab) => boolean,
 ): boolean {
-  let count = 0;
-  for (const tab of Object.values(state.tabs)) {
-    if (isEligible(tab)) count += 1;
-    if (count >= 2) return true;
-  }
-  return false;
+  return splitBlockReason(state, isEligible) === null;
 }
 
 /** Number of eligible tabs (used by the store and tests). */

@@ -1,14 +1,14 @@
 # cat# — Структура проекта
 
-Актуально для **v0.9.0 (Stage 1–9 + hotfix v0.3.1–v0.3.3/v0.4.1/v0.5.1/v0.5.2 + доработки Stage 8–9+ 0.9.0)**. Ниже разделены фактическое дерево Stage 1–9/0.9.0 и планируемые модули последующих этапов; будущие файлы не являются существующими.
+Актуально для **v0.9.1 (Stage 1–9 + hotfix v0.3.1–v0.3.3/v0.4.1/v0.5.1/v0.5.2 + доработки Stage 8–9+ 0.9.0 + исправление Split View 0.9.1)**. Ниже разделены фактическое дерево Stage 1–9/0.9.1 и планируемые модули последующих этапов; будущие файлы не являются существующими.
 
-## 1. Фактическое дерево Stage 1–9 (и доработки 0.9.0)
+## 1. Фактическое дерево Stage 1–9 (доработки 0.9.0 и исправление Split View 0.9.1)
 
 ```text
 cat#/
-├─ Cargo.toml / Cargo.lock            # workspace: crates/cat-core, src-tauri; version 0.9.0
+├─ Cargo.toml / Cargo.lock            # workspace: crates/cat-core, src-tauri; version 0.9.1
 ├─ rust-toolchain.toml                # Rust 1.100.1 (channel), rustfmt + clippy
-├─ package.json / package-lock.json   # v0.9.0; React 19, TypeScript 7, Vite 8, Vitest 5, CM6
+├─ package.json / package-lock.json   # v0.9.1; React 19, TypeScript 7, Vite 8, Vitest 5, CM6
 ├─ index.html / vite.config.ts / tsconfig*.json
 ├─ README.md / PROGRESS.md
 ├─ docs/                              # 15 Markdown-документов (см. README.md)
@@ -99,15 +99,15 @@ scripts/ (Planned — Stage 15)
 ├─ build-msi, build-portable, verify-build  # скрипты появятся на Stage 15
 ```
 
-Каталог `tests/` для Rust-интеграционных тестов пока не создан; текущая практика — inline `#[cfg(test)]` в модулях crate (Stage 8–9 добавил 14 inline-тестов в `git.rs`/`diff.rs` + расширения session-тестов; 0.9.0 добавил inline-тесты в `settings.rs` и расширил frontend-тесты Diff/Terminal/ToolRail/App). При необходимости интеграционные тесты Stage 10+ могут быть добавлены отдельным решением.
+Каталог `tests/` для Rust-интеграционных тестов пока не создан; текущая практика — inline `#[cfg(test)]` в модулях crate (Stage 8–9 добавил 14 inline-тестов в `git.rs`/`diff.rs` + расширения session-тестов; 0.9.0 добавил inline-тесты в `settings.rs` и расширил frontend-тесты Diff/Terminal/ToolRail/App; 0.9.1 добавил frontend-тесты Split View — `layout.test.ts` 8 тестов, новый `src/stores/documents.test.tsx` 1 тест, `App.test.tsx` 65 тестов — и helper `splitBlockReason` в `src/features/editor/layout.ts`/`src/stores/documents.tsx`). Проверки 0.9.1 выполнены (2026-12-29): typecheck, `check:versions` 0.9.1, `check:bindings`, cargo metadata/fmt, `cargo test -p cat-core` 103/103 (214.80 с), `cargo check -p cat-desktop`, build, Vitest 32 файла/225 тестов passed (`App.test.tsx` 65/65 + остальные 31 файл 160/160, `--pool=threads`; одиночный `npm run test` с дефолтным worker pool не завершился); не выполнялись `cargo test --workspace`/`cat-desktop`, clippy, `tauri build`, ручной GUI/сетевой smoke. При необходимости интеграционные тесты Stage 10+ могут быть добавлены отдельным решением.
 
 ## 3. Зависимости
 
-### Фактические (Stage 1–9/0.9.0; зафиксированы в `package.json`/`Cargo.toml` и lock-файлах)
+### Фактические (Stage 1–9/0.9.1; зафиксированы в `package.json`/`Cargo.toml` и lock-файлах)
 
 - **Frontend:** React 19, TypeScript 7, Vite 8, Vitest 5, jsdom, Testing Library, `@tauri-apps/api`, `@tauri-apps/cli`, CodeMirror 6 (`@codemirror/state`, `view`, `language`, `commands`, `search`, `autocomplete`, `legacy-modes`, `codemirror`) и языковые пакеты `@codemirror/lang-*` (cpp, css, html, java, javascript, json, markdown, php, python, rust, sql, xml, yaml), `@lezer/highlight`, `@xterm/xterm = 6.0.0`, `@xterm/addon-fit = 0.11.0`.
 - **Rust:** `tauri` 2.13.1, `tauri-plugin-dialog`, `tauri-build` 2.8.1, `specta`/`tauri-specta`/`specta-typescript`, `serde`, `serde_json`, `rusqlite` (bundled), `uuid`, `sha2`, `percent-encoding`, `windows`, `tracing`, `ignore = 0.4.33` (обход `ignore::WalkBuilder`), `regex = 1.13.2` (линейный regex; без lookaround/backrefs), `portable-pty = 0.9.0` (ConPTY), `base64 = 0.23.1` (декодирование ввода терминала), `similar = 3.3.0` (backend diff-движок Stage 8–9).
-- **Намеренно отсутствуют:** `walkdir` как прямая зависимость (используется только `ignore::WalkBuilder`; `walkdir` присутствует лишь транзитивно внутри `ignore`), `@codemirror/merge` (Diff реализован собственным read-only рендерером поверх backend `similar`), `thiserror` (удалён на Stage 1), `trash` (корзина реализована через `SHFileOperationW`), а также библиотеки UI-фреймворков/иконок. Новых frontend-зависимостей Stage 8–9 и 0.9.0 не добавляли; новых Rust-зависимостей 0.9.0 также не добавлял (используются существующие `similar`, `specta`, `tauri-plugin-dialog` и др.).
+- **Намеренно отсутствуют:** `walkdir` как прямая зависимость (используется только `ignore::WalkBuilder`; `walkdir` присутствует лишь транзитивно внутри `ignore`), `@codemirror/merge` (Diff реализован собственным read-only рендерером поверх backend `similar`), `thiserror` (удалён на Stage 1), `trash` (корзина реализована через `SHFileOperationW`), а также библиотеки UI-фреймворков/иконок. Новых frontend-зависимостей Stage 8–9 и 0.9.0 не добавляли; новых Rust-зависимостей 0.9.0 также не добавлял (используются существующие `similar`, `specta`, `tauri-plugin-dialog` и др.); 0.9.1 новых зависимостей не добавлял.
 
 ### Планируемые (Stage 10–15; в манифесты ещё не добавлены)
 
@@ -115,7 +115,7 @@ scripts/ (Planned — Stage 15)
 - **Stage 12 (backup/logging/updates):** `zip`, `semver`, HTTPS-клиент с rustls (`ureq`/`reqwest` — выбор при реализации), `tracing-subscriber` (файловый журнал).
 - **Stage 15 (release):** скрипты сборки/упаковки; новых Rust/npm-зависимостей может не потребоваться.
 
-Точные версии будущих зависимостей фиксируются в `Cargo.lock`/`package-lock.json` при их добавлении на соответствующем этапе. В Stage 1–7 добавлены `ignore`/`regex` (Stage 6) и `portable-pty`/`base64`/`@xterm/xterm`/`@xterm/addon-fit` (Stage 7); в Stage 8–9 добавлен `similar = 3.3.0`; 0.9.0 новых зависимостей не добавлял; остальные зависимости Stage 10–15 в манифесты не добавлены.
+Точные версии будущих зависимостей фиксируются в `Cargo.lock`/`package-lock.json` при их добавлении на соответствующем этапе. В Stage 1–7 добавлены `ignore`/`regex` (Stage 6) и `portable-pty`/`base64`/`@xterm/xterm`/`@xterm/addon-fit` (Stage 7); в Stage 8–9 добавлен `similar = 3.3.0`; 0.9.0 и 0.9.1 новых зависимостей не добавляли; остальные зависимости Stage 10–15 в манифесты не добавлены.
 
 ## 4. Границы
 

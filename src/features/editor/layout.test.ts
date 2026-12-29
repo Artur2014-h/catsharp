@@ -19,6 +19,7 @@ import {
   removeTab,
   setSplitRatio,
   setTabLanguageOverride,
+  splitBlockReason,
   splitPane,
   type EditorTab,
 } from "./layout";
@@ -188,21 +189,29 @@ describe("editor layout model", () => {
     const isLive = (entry: EditorTab) => entry.docId === "doc-live-1";
     expect(countEligibleTabs(state, isLive)).toBe(1);
     expect(canSplitLayout(state, isLive)).toBe(false);
+    expect(splitBlockReason(state, isLive)).toBe("needsTabs");
 
     state = insertTab(state, "pane-1", tab("t3", "doc-live-2"));
     const isLive2 = (entry: EditorTab) =>
       entry.docId === "doc-live-1" || entry.docId === "doc-live-2";
     expect(countEligibleTabs(state, isLive2)).toBe(2);
     expect(canSplitLayout(state, isLive2)).toBe(true);
+    expect(splitBlockReason(state, isLive2)).toBeNull();
     // No split yet: collapsing is a no-op.
     expect(collapseToSinglePane(state, "t1")).toBe(state);
 
     state = splitPane(state, "pane-1", "row", "pane-2", "split-1");
     state = moveTab(state, "t3", "pane-2");
+    expect(canSplitLayout(state, isLive2)).toBe(false);
+    expect(splitBlockReason(state, isLive2)).toBe("alreadySplit");
     state = splitPane(state, "pane-2", "column", "pane-3", "split-2");
     state = moveTab(state, "t3", "pane-3");
     state = activateTab(state, "pane-3", "t3");
     expect(listPaneIds(state.tree)).toEqual(["pane-1", "pane-2", "pane-3"]);
+    // Even with three live tabs, an already split layout cannot split again.
+    const allLive = () => true;
+    expect(canSplitLayout(state, allLive)).toBe(false);
+    expect(splitBlockReason(state, allLive)).toBe("alreadySplit");
 
     const collapsed = collapseToSinglePane(state, "t3");
     expect(listPaneIds(collapsed.tree)).toHaveLength(1);
@@ -213,9 +222,32 @@ describe("editor layout model", () => {
     expect(pane?.activeTabId).toBe("t3");
     expect(activeTabOfPane(collapsed, collapsed.activePaneId)?.docId).toBe("doc-live-2");
     expect(collapsed.activePaneId).toBe("pane-3");
+    expect(canSplitLayout(collapsed, allLive)).toBe(true);
+    expect(splitBlockReason(collapsed, allLive)).toBeNull();
 
     // Without a preferred tab the active pane's tab is preserved.
     const defaultCollapsed = collapseToSinglePane(state);
     expect(defaultCollapsed.panes[defaultCollapsed.activePaneId]?.activeTabId).toBe("t3");
+  });
+
+  it("blocks repeated splitting in both directions regardless of tab count", () => {
+    const build = (tabCount: number, direction: "row" | "column") => {
+      let state = createInitialLayout("pane-1");
+      for (let index = 0; index < tabCount; index += 1) {
+        state = insertTab(state, "pane-1", tab(`t${index + 1}`, `doc-${index + 1}`));
+      }
+      return splitPane(state, "pane-1", direction, "pane-2", "split-1");
+    };
+    for (const direction of ["row", "column"] as const) {
+      for (const tabCount of [2, 3, 4, 5]) {
+        const split = build(tabCount, direction);
+        expect(countEligibleTabs(split, () => true)).toBe(tabCount);
+        expect(canSplitLayout(split, () => true)).toBe(false);
+        expect(splitBlockReason(split, () => true)).toBe("alreadySplit");
+        const single = collapseToSinglePane(split);
+        expect(canSplitLayout(single, () => true)).toBe(true);
+        expect(splitBlockReason(single, () => true)).toBeNull();
+      }
+    }
   });
 });

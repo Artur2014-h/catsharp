@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
+import type { SplitBlockReason } from "../features/editor/layout";
 import { useI18n, type MessageKey } from "../i18n";
 import { useAnchoredPosition } from "./AnchoredPopup";
 import { CatLogoIcon } from "./icons";
@@ -31,7 +32,7 @@ export type MenuBarProps = {
   canEdit: boolean;
   canFind: boolean;
   canFormat: boolean;
-  canSplit: boolean;
+  splitBlockReason: SplitBlockReason | null;
   canClosePane: boolean;
   version: string | null;
 };
@@ -104,11 +105,17 @@ export function MenuBar(props: MenuBarProps) {
     canEdit,
     canFind,
     canFormat,
-    canSplit,
+    splitBlockReason,
     canClosePane,
     version,
   } = props;
   const { t } = useI18n();
+  const splitHint =
+    splitBlockReason === "alreadySplit"
+      ? t("menu.view.splitAlreadySplit")
+      : splitBlockReason === "needsTabs"
+        ? t("menu.view.splitNeedsTabs")
+        : undefined;
   const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -324,15 +331,15 @@ export function MenuBar(props: MenuBarProps) {
               <div className="menu__separator" role="separator" />
               <div className="menu__group-label">{t("menu.view.panes")}</div>
               <MenuItemButton
-                disabled={!canSplit}
-                title={!canSplit ? t("menu.view.splitNeedsTabs") : undefined}
+                disabled={splitBlockReason !== null}
+                title={splitHint}
                 onSelect={() => runAndClose(onSplitRight)}
               >
                 {t("menu.view.splitRight")}
               </MenuItemButton>
               <MenuItemButton
-                disabled={!canSplit}
-                title={!canSplit ? t("menu.view.splitNeedsTabs") : undefined}
+                disabled={splitBlockReason !== null}
+                title={splitHint}
                 onSelect={() => runAndClose(onSplitDown)}
               >
                 {t("menu.view.splitDown")}
@@ -340,9 +347,9 @@ export function MenuBar(props: MenuBarProps) {
               <MenuItemButton disabled={!canClosePane} onSelect={() => runAndClose(onClosePane)}>
                 {t("menu.view.closePane")}
               </MenuItemButton>
-              {!canSplit ? (
+              {splitHint ? (
                 <div className="menu__hint" role="presentation">
-                  {t("menu.view.splitNeedsTabs")}
+                  {splitHint}
                 </div>
               ) : null}
             </>

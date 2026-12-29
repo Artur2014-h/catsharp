@@ -178,7 +178,7 @@ vi.mock("./services/files", () => ({
 
 const appInfoFixture: AppInfo = {
   name: "cat#",
-  version: "0.9.0",
+  version: "0.9.1",
   identifier: "com.catsharp.desktop",
   settingsSchemaVersion: 1,
   dbSchemaVersion: 2,
@@ -502,7 +502,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Editor" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Terminal" })).toBeNull();
     expect(document.querySelector(".cm-editor")).toBeTruthy();
-    expect(await screen.findByText("Version v0.9.0")).toBeTruthy();
+    expect(await screen.findByText("Version v0.9.1")).toBeTruthy();
 
     // Tool Views are selected from the Tool Rail; hiding the panel keeps the
     // terminal PTY and every tool component mounted.
@@ -568,7 +568,7 @@ describe("App Stage 2 shell", () => {
     expect(screen.getByRole("heading", { name: "Редактор" })).toBeTruthy();
     expect(screen.getByText("Папка не открыта")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Открыть папку…" })).toBeTruthy();
-    expect(await screen.findByText("Версия v0.9.0")).toBeTruthy();
+    expect(await screen.findByText("Версия v0.9.1")).toBeTruthy();
     expect(document.documentElement.lang).toBe("ru");
 
     const saved = mocks.saveSettings.mock.calls[0]?.[0] as Settings;
@@ -579,7 +579,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "О программе cat#" }));
     dialog = screen.getByRole("dialog", { name: "О программе cat#" });
     expect(dialog.textContent).toContain("Лёгкий текстовый редактор с возможностями минималистичной IDE.");
-    expect(dialog.textContent).toContain("Версия v0.9.0");
+    expect(dialog.textContent).toContain("Версия v0.9.1");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Switch back to English through Settings and verify menus/status flip back.
@@ -595,7 +595,7 @@ describe("App Stage 2 shell", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
     expect(await screen.findByRole("heading", { name: "Explorer" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
-    expect(await screen.findByText("Version v0.9.0")).toBeTruthy();
+    expect(await screen.findByText("Version v0.9.1")).toBeTruthy();
     expect(document.documentElement.lang).toBe("en");
 
     const secondSave = mocks.saveSettings.mock.calls[1]?.[0] as Settings;
@@ -613,7 +613,7 @@ describe("App Stage 2 shell", () => {
 
     const dialog = screen.getByRole("dialog", { name: "About cat#" });
     expect(dialog.textContent).toContain("A lightweight text editor with minimalist IDE capabilities.");
-    expect(dialog.textContent).toContain("Version v0.9.0");
+    expect(dialog.textContent).toContain("Version v0.9.1");
     expect(document.activeElement).toBe(dialog.querySelector("[data-autofocus]"));
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -1562,7 +1562,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(aboutLogo?.querySelector("path")?.getAttribute("d")).toBe(logoPath);
     expect(dialog.querySelector("img")).toBeNull();
     expect(within(dialog).getByText("cat#")).toBeTruthy();
-    expect(dialog.textContent).toContain("Version v0.9.0");
+    expect(dialog.textContent).toContain("Version v0.9.1");
     expect(dialog.querySelector("[data-autofocus]")).toBeTruthy();
 
     // Both instances inherit the accent color through currentColor, so they
@@ -1584,7 +1584,7 @@ describe("App UI hotfix v0.3.3", () => {
       "About cat#",
     ]);
     expect(within(helpMenu).getAllByRole("separator")).toHaveLength(1);
-    const versionInfo = within(helpMenu).getByText("Version v0.9.0");
+    const versionInfo = within(helpMenu).getByText("Version v0.9.1");
     expect(versionInfo.closest("button")).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
 
@@ -1596,7 +1596,7 @@ describe("App UI hotfix v0.3.3", () => {
     expect(within(ruHelp).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "О программе cat#",
     ]);
-    const ruVersion = within(ruHelp).getByText("Версия v0.9.0");
+    const ruVersion = within(ruHelp).getByText("Версия v0.9.1");
     expect(ruVersion.closest("button")).toBeNull();
   });
 
@@ -1769,7 +1769,7 @@ describe("Stage 4 editor documents", () => {
     expect(document.activeElement).toBe(untitledTab);
   });
 
-  it("splits into three or more panes, moves the active tab, and closes a dirty pane only after confirmation", async () => {
+  it("splits once, moves the active tab, blocks repeated splits, and closes a dirty pane only after confirmation", async () => {
     await renderAppAndWait();
     await waitForInitialEditor();
     await openWorkspaceFiles([
@@ -1791,15 +1791,15 @@ describe("Stage 4 editor documents", () => {
     expect(screen.getByTestId("document-title").textContent).toBe("second.txt");
     expect(mocks.openWorkspaceDocument.mock.calls.filter(([rel]) => rel === "second.txt")).toHaveLength(1);
 
-    // Split Down again creates a third pane; the middle pane is empty, the moved tab still exists once.
-    clickViewAction("Split Down");
-    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(3));
-    expect(document.querySelectorAll(".cm-editor")).toHaveLength(2);
-    expect(screen.getAllByRole("tabpanel")).toHaveLength(2);
+    // The split layout cannot be split again: no third pane is created.
+    openViewMenu();
+    expect((screen.getByRole("menuitem", { name: "Split Right" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("menuitem", { name: "Split Down" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/already split/i)).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.querySelectorAll(".editor-pane")).toHaveLength(2);
     expect(screen.getAllByRole("tab")).toHaveLength(3);
     expect(screen.getAllByRole("tab", { name: "second.txt" })).toHaveLength(1);
-    const activeThird = document.querySelector('[data-active-pane="true"]') as HTMLElement;
-    expect(activeThird.querySelector('[data-testid="document-title"]')?.textContent).toBe("second.txt");
 
     // Clicking a tab in another pane makes that pane/document active.
     const firstPane = document.querySelectorAll(".editor-pane")[0] as HTMLElement;
@@ -1807,47 +1807,45 @@ describe("Stage 4 editor documents", () => {
     await waitFor(() => expect(firstPane.getAttribute("data-active-pane")).toBe("true"));
     expect(screen.getByTestId("document-title").textContent).toBe("Untitled 1");
 
-    // Make the third pane's buffer dirty; Close Pane asks before discarding and Cancel keeps everything.
-    const thirdPane = document.querySelectorAll(".editor-pane")[2] as HTMLElement;
-    fireEvent.click(within(thirdPane).getByRole("tab", { name: "second.txt" }));
+    // Make the second pane's buffer dirty; Close Pane asks before discarding and Cancel keeps everything.
+    const secondPane = document.querySelectorAll(".editor-pane")[1] as HTMLElement;
+    fireEvent.click(within(secondPane).getByRole("tab", { name: "second.txt" }));
     await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("second.txt"));
-    await waitFor(() => expect(thirdPane.querySelector(".cm-content")?.textContent).toContain("second"));
-    const thirdView = EditorView.findFromDOM(
-      thirdPane.querySelector(".cm-editor") as HTMLElement,
+    await waitFor(() => expect(secondPane.querySelector(".cm-content")?.textContent).toContain("second"));
+    const secondView = EditorView.findFromDOM(
+      secondPane.querySelector(".cm-editor") as HTMLElement,
     ) as EditorView;
     act(() => {
-      thirdView.dispatch({ changes: { from: 0, insert: "dirty " } });
+      secondView.dispatch({ changes: { from: 0, insert: "dirty " } });
     });
-    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toContain("•"));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /second\.txt/ }).getAttribute("aria-label")).toContain(
+        "Unsaved changes",
+      ),
+    );
 
     clickViewAction("Close Pane");
     let dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
     expect(dialog.textContent).toContain("second.txt");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.querySelectorAll(".editor-pane")).toHaveLength(3);
+    expect(document.querySelectorAll(".editor-pane")).toHaveLength(2);
     expect(mocks.closeDocument).not.toHaveBeenCalledWith("doc-second.txt");
 
     clickViewAction("Close Pane");
     dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
-    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(2));
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(1));
     expect(mocks.closeDocument).toHaveBeenCalledWith("doc-second.txt");
     expect(screen.queryByRole("tab", { name: /second\.txt/ })).toBeNull();
 
-    // The remaining empty secondary pane can be activated and closed; the last
-    // pane (with its tabs) stays and Close Pane becomes disabled.
-    const remainingPanes = [...document.querySelectorAll(".editor-pane")] as HTMLElement[];
-    const emptyPane = remainingPanes.find((pane) => !pane.querySelector('[role="tab"]'));
-    expect(emptyPane).toBeTruthy();
-    fireEvent.mouseDown(emptyPane as HTMLElement);
-    await waitFor(() => expect(emptyPane?.getAttribute("data-active-pane")).toBe("true"));
-    clickViewAction("Close Pane");
-    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(1));
+    // The remaining single pane keeps the other documents; Close Pane is disabled.
     openViewMenu();
     expect((screen.getByRole("menuitem", { name: "Close Pane" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("tab", { name: "Untitled 1" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "notes.txt" })).toBeTruthy();
+    expect(document.querySelectorAll(".cm-editor").length).toBeGreaterThanOrEqual(1);
   });
 
   it("detects languages, highlights syntax and stores manual overrides per tab", async () => {
@@ -3192,10 +3190,126 @@ describe("Stage 8-9 Tool Views + Git + Diff", () => {
 });
 
 describe("Stage 8-9+ Split View protection, Tool Views settings and new settings", () => {
-  it("disables Split Right/Down with a short hint until two live tabs exist", async () => {
+  it("disables Split Right/Down until two live tabs exist, then blocks repeated splitting in both directions and re-enables after collapse", async () => {
     await renderAppAndWait();
     await waitForInitialEditor();
 
+    const splitRight = () =>
+      screen.getByRole("menuitem", { name: "Split Right" }) as HTMLButtonElement;
+    const splitDown = () =>
+      screen.getByRole("menuitem", { name: "Split Down" }) as HTMLButtonElement;
+    const needsTabsHint = "Open at least two tabs to split the editor";
+    const alreadySplitHint =
+      "The editor is already split. Close a pane before splitting again.";
+
+    // 1 tab, single pane: both split commands are blocked with the tabs hint.
+    openViewMenu();
+    expect(splitRight().disabled).toBe(true);
+    expect(splitDown().disabled).toBe(true);
+    expect(splitRight().getAttribute("title")).toBe(needsTabsHint);
+    expect(splitDown().getAttribute("title")).toBe(needsTabsHint);
+    expect(screen.getByText(needsTabsHint)).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    // 3 live tabs, single pane: both directions are enabled.
+    await openWorkspaceFiles([
+      { name: "notes.txt", text: "hello\n" },
+      { name: "second.txt", text: "second\n" },
+    ]);
+    fireEvent.click(screen.getByRole("treeitem", { name: "notes.txt" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("notes.txt"));
+    fireEvent.click(screen.getByRole("treeitem", { name: "second.txt" }));
+    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("second.txt"));
+    openViewMenu();
+    expect(splitRight().disabled).toBe(false);
+    expect(splitDown().disabled).toBe(false);
+    expect(splitRight().getAttribute("title")).toBeNull();
+    expect(screen.queryByText(needsTabsHint)).toBeNull();
+    // Split Right creates two panes; even with 3 live tabs further splitting is blocked.
+    fireEvent.click(splitRight());
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(2));
+    openViewMenu();
+    expect(splitRight().disabled).toBe(true);
+    expect(splitDown().disabled).toBe(true);
+    expect(splitRight().getAttribute("title")).toBe(alreadySplitHint);
+    expect(splitDown().getAttribute("title")).toBe(alreadySplitHint);
+    expect(screen.getByText(alreadySplitHint)).toBeTruthy();
+    expect(screen.queryByText(needsTabsHint)).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    // Closing the moved tab in the second pane collapses back to one pane with
+    // two live tabs left; splitting becomes available again for Split Down.
+    const panes = [...document.querySelectorAll(".editor-pane")] as HTMLElement[];
+    const secondPane = panes.find((pane) => within(pane).queryByRole("tab", { name: "second.txt" }));
+    expect(secondPane).toBeTruthy();
+    fireEvent.click(
+      within(secondPane as HTMLElement).getByRole("button", { name: "Close second.txt" }),
+    );
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(1));
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+    openViewMenu();
+    expect(splitRight().disabled).toBe(false);
+    expect(splitDown().disabled).toBe(false);
+    expect(screen.queryByText(alreadySplitHint)).toBeNull();
+    fireEvent.click(splitDown());
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(2));
+    openViewMenu();
+    expect(splitRight().disabled).toBe(true);
+    expect(splitDown().disabled).toBe(true);
+    expect(splitRight().getAttribute("title")).toBe(alreadySplitHint);
+    expect(splitDown().getAttribute("title")).toBe(alreadySplitHint);
+    fireEvent.keyDown(document, { key: "Escape" });
+  });
+
+  it("restores split and single-pane sessions with the correct split availability and RU/EN hints", async () => {
+    const splitBootstrap = emptyBootstrap();
+    splitBootstrap.session = {
+      layout: {
+        type: "split",
+        dir: "row",
+        ratio: 0.5,
+        a: { type: "pane", paneId: "pane-1" },
+        b: { type: "pane", paneId: "pane-2" },
+      },
+      panes: [{ paneId: "pane-1" }, { paneId: "pane-2" }],
+      tabs: [
+        { tabId: "t1", docId: "doc-a", paneId: "pane-1", position: 0, active: true, languageOverride: null, draftId: null },
+        { tabId: "t2", docId: "doc-b", paneId: "pane-2", position: 0, active: true, languageOverride: null, draftId: null },
+      ],
+      sidebarVisible: true,
+      terminalVisible: false,
+      sidebarWidth: 260,
+      activePaneId: "pane-1",
+      activeTool: "explorer",
+      toolStatesJson: "{}",
+      documents: [
+        {
+          docId: "doc-a",
+          title: "a.txt",
+          kind: "workspace",
+          displayPath: "a.txt",
+          encoding: "utf8",
+          eol: "lf",
+          stamp: null,
+          readOnly: false,
+          missing: true,
+        },
+        {
+          docId: "doc-b",
+          title: "b.txt",
+          kind: "workspace",
+          displayPath: "b.txt",
+          encoding: "utf8",
+          eol: "lf",
+          stamp: null,
+          readOnly: false,
+          missing: true,
+        },
+      ],
+    };
+    mocks.getBootstrap.mockResolvedValueOnce(splitBootstrap);
+    const first = await renderAppAndWait();
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(2));
     openViewMenu();
     const splitRight = () =>
       screen.getByRole("menuitem", { name: "Split Right" }) as HTMLButtonElement;
@@ -3203,23 +3317,51 @@ describe("Stage 8-9+ Split View protection, Tool Views settings and new settings
       screen.getByRole("menuitem", { name: "Split Down" }) as HTMLButtonElement;
     expect(splitRight().disabled).toBe(true);
     expect(splitDown().disabled).toBe(true);
-    expect(splitRight().getAttribute("title")).toBe(
-      "Open at least two tabs to split the editor",
-    );
-    expect(screen.getByText("Open at least two tabs to split the editor")).toBeTruthy();
+    expect(screen.getByText(/already split/i)).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
+    first.unmount();
 
-    // Opening a second live document enables splitting.
-    await openWorkspaceFiles([{ name: "notes.txt", text: "hello\n" }]);
-    fireEvent.click(screen.getByRole("treeitem", { name: "notes.txt" }));
-    await waitFor(() => expect(screen.getByTestId("document-title").textContent).toBe("notes.txt"));
+    // A restored single pane with two live tabs allows splitting again.
+    const singleBootstrap = emptyBootstrap();
+    singleBootstrap.session = {
+      ...singleBootstrap.session,
+      tabs: [
+        { tabId: "t1", docId: "doc-a", paneId: "pane-1", position: 0, active: true, languageOverride: null, draftId: null },
+        { tabId: "t2", docId: "doc-b", paneId: "pane-1", position: 1, active: false, languageOverride: null, draftId: null },
+      ],
+      documents: splitBootstrap.session.documents,
+    };
+    mocks.getBootstrap.mockResolvedValueOnce(singleBootstrap);
+    mocks.getSettings.mockClear();
+    const second = await renderAppAndWait();
+    await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(1));
     openViewMenu();
     expect(splitRight().disabled).toBe(false);
     expect(splitDown().disabled).toBe(false);
-    expect(splitRight().getAttribute("title")).toBeNull();
-    expect(screen.queryByText("Open at least two tabs to split the editor")).toBeNull();
-    fireEvent.click(splitRight());
+    fireEvent.keyDown(document, { key: "Escape" });
+    second.unmount();
+
+    // Russian locale shows the dedicated already-split hint in the View menu.
+    const ruSettings = structuredClone(DEFAULT_SETTINGS);
+    ruSettings.interface = { language: "ru", theme: "system" };
+    const ruBootstrap = emptyBootstrap();
+    ruBootstrap.settings = structuredClone(ruSettings) as Settings_Serialize;
+    ruBootstrap.session = structuredClone(splitBootstrap.session);
+    mocks.getSettings.mockClear();
+    mocks.getSettings.mockResolvedValue(ruSettings);
+    mocks.getBootstrap.mockResolvedValueOnce(ruBootstrap);
+    await renderAppAndWait();
     await waitFor(() => expect(document.querySelectorAll(".editor-pane")).toHaveLength(2));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Вид" }));
+    const ruRight = screen.getByRole("menuitem", { name: "Разделить по вертикали" }) as HTMLButtonElement;
+    const ruDown = screen.getByRole("menuitem", { name: "Разделить по горизонтали" }) as HTMLButtonElement;
+    expect(ruRight.disabled).toBe(true);
+    expect(ruDown.disabled).toBe(true);
+    const ruHint = "Редактор уже разделён. Закройте область перед повторным разделением.";
+    expect(ruRight.getAttribute("title")).toBe(ruHint);
+    expect(ruDown.getAttribute("title")).toBe(ruHint);
+    expect(screen.getByText(ruHint)).toBeTruthy();
+    expect(screen.queryByText(/Open at least two tabs/)).toBeNull();
   });
 
   it("auto-collapses panes when closing a tab leaves fewer than two live tabs and keeps dirty buffers", async () => {
